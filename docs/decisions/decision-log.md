@@ -1,13 +1,13 @@
 # Scenix 决策日志
 
-更新：2026-11-25
+更新：2026-11-27
 
 | # | 议题 | 决策 |
 |---|------|------|
 | 1 | 核心用户 | 非技术知识工作者的通用 agent |
 | 2 | Runtime 来源 | 启动时**自动探测**本地已装 CLI（类 multica），多 provider 并列；每 session 可切 model + thinking effort |
 | 3 | 冷启动 | ~~引导安装 CLI~~ → 被 #10/#11 取代：MVP 内置 Pi，冷启动只需引导配置模型凭据；探测其他 CLI 是后续能力 |
-| 4 | 权限 | 项目绑定工作文件夹为边界；CLI 权限请求翻译成「人话审批卡片」（允许一次/始终/拒绝） |
+| 4 | 权限 | 项目绑定工作文件夹为边界；权限请求翻译成「人话审批卡片」（允许一次/始终/拒绝）。「始终允许」设置该项目范围内所有需审批操作免审，可恢复逐次审批。 |
 | 5 | UI 形态 | 聊天内联 + 可展开到侧边 Canvas（持久化） |
 | 6 | MVP hero 场景 | 数据分析 + 可交互仪表盘 |
 | 7 | 图表 | 自定义 catalog：Chart 组件包 Vega-Lite spec（vega-embed 渲染） |
@@ -33,5 +33,14 @@
 - npm 两个 scope：`@mariozechner/pi-coding-agent` 停在 0.73.1，`@earendil-works/pi-coding-agent` 已 1.6.0（MIT）→ 应选后者。
 - **已验证**：SDK 有 `session.model` / `session.thinkingLevel`；RPC 有 `set_model` / `set_thinking_level` / `get_available_thinking_levels`；会话默认持久化（`SessionManager`，支持分支树）；有 OAuth + API key 凭据示例。
 
-## 待决
-- 并发上限（暂定默认值：同时运行 3 个，其余排队；PRD 里标注为可调，待 spike 实测内存后定）
+## 正式工程起点（2026-11-27）
+
+| 议题 | 决策 | 实测依据 |
+|---|---|---|
+| Pi 嵌入方式 | Electron 主进程使用进程内 Pi SDK。共享 `ModelRuntime`，每个 session 独立持有工作目录、资源加载器和会话状态。正式工程先接入单会话，后续默认允许 3 个并发，其余排队。 | 三个会话同进程并行，取消一个时另外两个正常完成。Node 进程三会话活跃时 RSS 约 178 MiB。[Spike 02](../../spikes/02-pi-sessions/README.md) |
+| A2UI 与会话 | Pi extension 在工具执行时把 A2UI 消息推给 React 渲染器。界面消息和操作按 session 路由，surface ID 在会话内生效。 | 本地测试确认实时推送。真实 GPT 两轮交互确认创建面板、回到原会话并更新原面板。[Spike 01](../../spikes/01-a2ui-extension/README.md) |
+| 图表与操作 | Chart 接收 Vega-Lite spec 和 A2UI 数据模型绑定。已定义的筛选、刷新直接执行本地查询，更新原 surface 的数据。只有需要理解意图或推理的操作才调用模型。 | 两次筛选切换改变订单聚合和柱形数量，复用同一张图。[Spike 03](../../spikes/03-a2ui-chart/README.md) |
+
+会话测量基于 macOS 上的小型模拟对话。完整 Electron 应用的资源占用与 Windows 表现留到对应阶段验证。
+
+当前开发先完成 macOS。Apple Silicon 安装包把 Pi 和本地 CSV 运行环境放进应用，安装验收以从 DMG 复制出的应用为准。

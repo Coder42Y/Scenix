@@ -1,0 +1,43 @@
+import { access } from 'node:fs/promises';
+import { UpdateComponentsMessageSchema } from '@a2ui/web_core/v0_9';
+import { z } from 'zod';
+import { dashboardId, version } from './catalog.mjs';
+import { readLocalJson, writeLocalJson } from './local-json.mjs';
+
+export const canvasLayout = z.enum(['standard', 'wide']);
+export const dashboardQuery = z.object({
+  title: z.string().trim().min(1).max(140),
+  dimension: z.string().min(1),
+  metric: z.string().min(1).optional(),
+  filterColumn: z.string().min(1).optional(),
+});
+const documentSchema = z.object({
+  format: z.literal(1),
+  layout: canvasLayout,
+  query: dashboardQuery,
+  source: z.object({ name: z.string(), path: z.string(), rowCount: z.number().int().nonnegative() }),
+  tree: UpdateComponentsMessageSchema.refine(message => (
+    message.version === version && message.updateComponents.surfaceId === dashboardId
+  )),
+  dataModel: z.object({
+    rows: z.array(z.object({ label: z.string(), value: z.number().finite() })),
+    selection: z.string().nullable(),
+  }),
+  options: z.array(z.string()),
+});
+
+export function createCanvasStore(path) {
+  return {
+    async exists() {
+      try {
+        await access(path);
+        return true;
+      } catch (failure) {
+        if (failure.code === 'ENOENT') return false;
+        throw failure;
+      }
+    },
+    load: () => readLocalJson(path, documentSchema),
+    save: document => writeLocalJson(path, document),
+  };
+}
