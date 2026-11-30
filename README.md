@@ -4,7 +4,7 @@
 
 Scenix 内置 [Pi](https://github.com/earendil-works/pi) 作为 agent runtime，使用 Google 开源的 [A2UI](https://a2ui.org) 协议，让 agent 输出的不只是文字，而是图表、表单、仪表盘和审批卡片，由 Scenix 用原生组件渲染。
 
-> **状态：需求阶段。** 目前还没有代码，仓库里是已对齐的产品需求与决策记录。
+> **状态：macOS 源码开发中。** 已接通聊天、CSV 仪表盘、Canvas 和项目会话。[运行方式](app/README.md)
 
 ## 第一个版本要做到什么
 
@@ -23,8 +23,8 @@ Scenix 内置 [Pi](https://github.com/earendil-works/pi) 作为 agent runtime，
 | 文档 | 说明 |
 |---|---|
 | [docs/prd/PRD.md](docs/prd/PRD.md) | 产品需求文档（Markdown，评审与修改以此为准） |
-| [docs/prd/prd.html](docs/prd/prd.html) | PRD 的可视化版本，含架构图与时序图，下载后双击打开 |
-| [docs/decisions/decision-log.md](docs/decisions/decision-log.md) | 21 项已定决策的原始记录与 Pi 调研结果 |
+| [docs/prd/prd.html](docs/prd/prd.html) | 2026-11-25 PRD 评审快照，含架构图与时序图 |
+| [docs/decisions/decision-log.md](docs/decisions/decision-log.md) | 原始决策、Pi 调研结果与正式工程选型 |
 
 ## 目录结构
 
@@ -38,16 +38,19 @@ Scenix/
 │   │   └── prd.html           可视化版本（由 prd.src.html 构建，勿手改）
 │   └── decisions/
 │       └── decision-log.md    决策日志
-└── （代码目录待定，spike 完成后再确定）
+├── app/                     Electron 桌面应用
+└── spikes/                  可独立运行的技术验证
 ```
 
-## 下一步
+## 技术验证
 
-先做三个 spike，验证后再开始搭建工程：
+| 验证 | 结果 |
+|---|---|
+| [01 · Pi extension 与 A2UI](spikes/01-a2ui-extension/README.md) | 本地测试验证实时推送，真实 GPT 验证面板创建和同会话原地更新 |
+| [02 · Pi 多会话](spikes/02-pi-sessions/README.md) | 单进程三个会话并行，工作目录、上下文与取消各自独立 |
+| [03 · A2UI Chart](spikes/03-a2ui-chart/README.md) | Vega-Lite 图表和 A2UI 数据模型联动，地区筛选在本地完成 |
 
-1. Pi extension 能否把结构化 A2UI 消息实时推到界面
-2. 同一进程内多个 Pi 会话能否并行且互相隔离
-3. 基于 Vega-Lite 的 Chart 自定义组件能否与 A2UI 数据模型联动
+Electron 主进程嵌入 Pi SDK，React 渲染进程负责 A2UI 与自定义 Chart。会话选型与交互规则见[决策日志](docs/decisions/decision-log.md)。
 
 ## 许可
 

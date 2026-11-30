@@ -1,0 +1,12 @@
+{
+  "name": "scenix-spike-pi-sessions",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test.mjs"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.6.0",
+    "typebox": "1.4.7"
+  }
+}

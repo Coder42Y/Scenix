@@ -1,0 +1,357 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { _electron as electron } from 'playwright-core';
+
+const appDir = fileURLToPath(new URL('../', import.meta.url));
+const catalogId = 'https://scenix.local/catalogs/dashboard-v0.9.json';
+const version = 'v0.9';
+
+function tool(id, name, input) {
+  return {
+    index: 0, id, type: 'function',
+    function: { name, arguments: JSON.stringify(input) },
+  };
+}
+
+function fixture(messages) {
+  const last = messages.at(-1);
+  if (last.role === 'tool') {
+    if (last.tool_call_id === 'inspect_csv') {
+      return tool('show_dashboard', 'csv_dashboard', {
+        title: '按月统计订单', dimension: 'month', metric: 'orders', filterColumn: 'region',
+      });
+    }
+    return undefined;
+  }
+  const input = JSON.stringify(last.content);
+  if (input.includes('suggest_title')) {
+    return tool('update_card', 'a2ui_render', { messages: [{
+      version,
+      updateDataModel: { surfaceId: 'card', path: '/title', value: '新标题' },
+    }] });
+  }
+  if (input.includes('导出仪表盘')) return tool('export_dashboard', 'export_dashboard_csv', {});
+  if (input.includes('检查当前 CSV')) return tool('source_after_canvas', 'csv_describe', {});
+  if (input.includes('分析这份 CSV')) return tool('inspect_csv', 'csv_describe', {});
+  return tool('create_card', 'a2ui_render', { messages: [
+    { version, createSurface: { surfaceId: 'card', catalogId } },
+    {
+      version,
+      updateComponents: {
+        surfaceId: 'card',
+        components: [
+          { id: 'root', component: 'Column', children: ['title', 'button'] },
+          { id: 'title', component: 'Text', text: { path: '/title' } },
+          { id: 'button', component: 'Button', child: 'label', action: { event: { name: 'suggest_title' } } },
+          { id: 'label', component: 'Text', text: '帮我拟标题' },
+        ],
+      },
+    },
+    { version, updateDataModel: { surfaceId: 'card', path: '/title', value: '原始标题' } },
+  ] });
+}
+
+function respond(response, call, output = '已更新。') {
+  const delta = call
+    ? { role: 'assistant', tool_calls: [call] }
+    : { role: 'assistant', content: output };
+  response.writeHead(200, { 'content-type': 'text/event-stream' });
+  for (const choice of [
+    { index: 0, delta, finish_reason: null },
+    { index: 0, delta: {}, finish_reason: call ? 'tool_calls' : 'stop' },
+  ]) {
+    const chunk = { id: 'completion', object: 'chat.completion.chunk', created: 1, model: 'fixture', choices: [choice] };
+    response.write('data: ' + JSON.stringify(chunk) + '\n\n');
+  }
+  response.end('data: [DONE]\n\n');
+}
+
+
+async function setup(t, onRequest = async (response, messages) => respond(response, fixture(messages))) {
+  const profile = await mkdtemp(join(tmpdir(), 'scenix-app-test-'));
+  const requests = [];
+  const server = createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const { messages } = JSON.parse(Buffer.concat(chunks));
+    requests.push(messages);
+    await onRequest(response, messages);
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  let app;
+  async function close() {
+    if (app) {
+      await app.close();
+      app = undefined;
+    }
+  }
+  t.after(async () => {
+    try {
+      await close();
+    } finally {
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+      await rm(profile, { recursive: true });
+    }
+  });
+  await writeFile(join(profile, 'models.json'), JSON.stringify({
+    providers: {
+      fixture: {
+        baseUrl: 'http://127.0.0.1:' + server.address().port + '/v1',
+        api: 'openai-completions',
+        apiKey: 'fixture-key',
+        models: [{ id: 'fixture' }],
+      },
+    },
+  }));
+  return {
+    profile,
+    requests,
+    close,
+    async launch() {
+      const executablePath = process.env.SCENIX_TEST_EXECUTABLE;
+      const args = ['--user-data-dir=' + join(profile, 'electron')];
+      if (!executablePath) args.unshift(appDir);
+      app = await electron.launch({
+        cwd: appDir,
+        executablePath,
+        args,
+        env: {
+          ...process.env,
+          PI_CODING_AGENT_DIR: profile,
+          SCENIX_PROVIDER: 'fixture',
+          SCENIX_MODEL: 'fixture',
+          SCENIX_UNATTENDED_TEST: '1',
+          PATH: executablePath ? '/usr/bin:/bin:/usr/sbin:/sbin' : process.env.PATH,
+        },
+        timeout: 12000,
+      });
+      await app.firstWindow();
+      assert.equal(await app.evaluate(({ app }) => app.isPackaged), Boolean(executablePath));
+      assert.deepEqual(await app.evaluate(({ BrowserWindow }) => (
+        BrowserWindow.getAllWindows().map(window => ({ visible: window.isVisible(), focused: window.isFocused() }))
+      )), [{ visible: false, focused: false }]);
+      return app;
+    },
+  };
+}
+
+test('Scenix renders a Pi session inline and filters and restores a real CSV dashboard without another model request', { timeout: 55000 }, async t => {
+  const rig = await setup(t);
+  const { profile, requests } = rig;
+  const csv = join(profile, 'orders.csv');
+  await writeFile(csv, 'month,region,orders,internal_note\n1,north,10,private-watermark\n1,south,20,hidden-sample\n2,north,15,other\n');
+  let app = await rig.launch();
+  const page = await app.firstWindow();
+  const input = page.getByRole('textbox', { name: '问题' });
+  const send = page.getByRole('button', { name: '发送' });
+  await input.fill('生成互动卡片');
+  await send.click();
+
+  const card = page.locator('[data-surface-id="card"]');
+  await card.getByText('原始标题', { exact: true }).waitFor({ timeout: 8000 });
+  const original = await card.elementHandle();
+  await card.getByRole('button', { name: '帮我拟标题' }).click();
+  await card.getByText('新标题', { exact: true }).waitFor({ timeout: 8000 });
+  assert.equal(await original.evaluate(node => node === document.querySelector('[data-surface-id="card"]')), true);
+  const actionRequest = requests.find(messages => JSON.stringify(messages.at(-1).content).includes('suggest_title'));
+  assert.ok(actionRequest.some(message => message.tool_calls?.[0]?.id === 'create_card'));
+
+  await page.getByLabel('导入 CSV').setInputFiles(csv);
+  await page.getByText('orders.csv', { exact: true }).waitFor({ timeout: 8000 });
+  await page.getByRole('button', { name: '已发给模型的内容' }).click({ timeout: 3000 });
+  const privacy = page.getByRole('complementary', { name: '已发给模型的内容' });
+  await privacy.getByRole('checkbox', { name: '发送少量样本行' }).uncheck();
+  await input.fill('分析这份 CSV');
+  await send.click();
+  const dashboard = page.locator('[data-surface-id="csv-dashboard"]');
+  const plot = dashboard.locator('[data-chart] svg');
+  await plot.locator('[aria-label*="数值: 30"]').waitFor({ timeout: 10000 });
+  await page.getByRole('status').waitFor({ state: 'hidden', timeout: 8000 });
+  const csvRequest = requests.find(messages => messages.at(-1).tool_call_id === 'inspect_csv');
+  assert.match(JSON.stringify(csvRequest.at(-1).content), /internal_note/);
+  assert.doesNotMatch(JSON.stringify(requests), /private-watermark|hidden-sample/);
+  const payload = privacy.getByRole('textbox', { name: '请求内容' });
+  assert.match(await payload.inputValue(), /internal_note/);
+  assert.doesNotMatch(await payload.inputValue(), /private-watermark|hidden-sample/);
+
+  const originalPlot = await plot.elementHandle();
+  const beforeFilter = requests.length;
+  const filter = dashboard.getByRole('combobox', { name: 'region' });
+  await filter.selectOption({ label: 'north' });
+  await plot.locator('[aria-label*="数值: 10"]').waitFor({ timeout: 8000 });
+  await filter.selectOption({ label: '全部' });
+  await plot.locator('[aria-label*="数值: 30"]').waitFor({ timeout: 8000 });
+  assert.equal(await originalPlot.evaluate(node => node === document.querySelector('[data-chart] svg')), true);
+  assert.equal(requests.length, beforeFilter);
+
+  await page.getByRole('button', { name: '展开到 Canvas' }).click();
+  const canvas = page.getByRole('complementary', { name: 'Canvas' });
+  await canvas.getByRole('combobox', { name: '布局' }).selectOption({ label: '宽屏' });
+  await canvas.getByRole('button', { name: '保存' }).click();
+  await canvas.getByText('已保存').waitFor({ timeout: 8000 });
+  const otherCsv = join(profile, 'unrelated.csv');
+  await writeFile(otherCsv, 'foreign_only\nforeign-watermark\n');
+  await page.getByLabel('导入 CSV').setInputFiles(otherCsv);
+  await page.getByText('unrelated.csv', { exact: true }).waitFor({ timeout: 8000 });
+  await rig.close();
+
+  await writeFile(csv, 'month,region,orders,internal_note\n1,north,40,updated-secret\n2,north,15,other\n');
+  app = await rig.launch();
+  const reopened = await app.firstWindow();
+  await reopened.getByRole('button', { name: '打开已保存的 Canvas' }).click();
+  const saved = reopened.getByRole('complementary', { name: 'Canvas' });
+  const savedPlot = saved.locator('[data-chart] svg');
+  await savedPlot.locator('[aria-label*="数值: 30"]').waitFor({ timeout: 8000 });
+  assert.equal(await saved.getByRole('combobox', { name: '布局' }).inputValue(), 'wide');
+  await reopened.getByRole('textbox', { name: '问题' }).fill('检查当前 CSV');
+  await reopened.getByRole('button', { name: '发送' }).click();
+  await reopened.getByRole('status').waitFor({ state: 'hidden' });
+  const reopenedSource = requests.find(messages => messages.at(-1).tool_call_id === 'source_after_canvas');
+  assert.match(JSON.stringify(reopenedSource.at(-1).content), /internal_note/);
+  assert.doesNotMatch(JSON.stringify(reopenedSource.at(-1).content), /foreign_only|foreign-watermark/);
+  const beforeRefresh = requests.length;
+  await saved.getByRole('button', { name: '刷新' }).click();
+  await savedPlot.locator('[aria-label*="数值: 40"]').waitFor({ timeout: 8000 });
+
+  const replacement = join(profile, 'updated-orders.csv');
+  await writeFile(replacement, 'month,region,orders\n1,north,61\n2,north,19\n');
+  await saved.getByLabel('替换 Canvas CSV').setInputFiles(replacement);
+  await saved.getByRole('button', { name: '刷新' }).click();
+  await savedPlot.locator('[aria-label*="数值: 61"]').waitFor({ timeout: 8000 });
+  await reopened.getByText('updated-orders.csv', { exact: true }).waitFor({ timeout: 4000 });
+  assert.equal(requests.length, beforeRefresh);
+
+  await reopened.getByRole('button', { name: '已发给模型的内容' }).click();
+  const restoredPrivacy = reopened.getByRole('complementary', { name: '已发给模型的内容' });
+  assert.equal(await restoredPrivacy.getByRole('checkbox', { name: '发送少量样本行' }).isChecked(), false);
+  await restoredPrivacy.getByRole('checkbox', { name: '发送少量样本行' }).check();
+  await reopened.getByRole('textbox', { name: '问题' }).fill('分析这份 CSV');
+  await reopened.getByRole('button', { name: '发送' }).click();
+  await reopened.getByRole('status').waitFor({ state: 'hidden' });
+  const latestInspection = requests.filter(messages => messages.at(-1).tool_call_id === 'inspect_csv').at(-1);
+  assert.match(JSON.stringify(latestInspection.at(-1).content), /sampleRows/);
+  assert.match(JSON.stringify(latestInspection.at(-1).content), /61/);
+
+  await restoredPrivacy.getByRole('checkbox', { name: '发送少量样本行' }).uncheck();
+  await reopened.getByRole('textbox', { name: '问题' }).fill('分析这份 CSV');
+  await reopened.getByRole('button', { name: '发送' }).click();
+  await reopened.getByRole('status').waitFor({ state: 'hidden' });
+  assert.doesNotMatch(JSON.stringify(requests.at(-1)), /sampleRows/);
+});
+
+test('project sessions are queued independently and approvals never grant trust to another project', { timeout: 40000 }, async t => {
+  const names = ['alpha', 'beta', 'gamma', 'delta'];
+  const gates = new Map(names.map(name => [name, Promise.withResolvers()]));
+  const threeRunning = Promise.withResolvers();
+  const started = [];
+  const rig = await setup(t, async (response, messages) => {
+    const last = messages.at(-1);
+    const match = last.role === 'user' && JSON.stringify(last.content).match(/并行 (alpha|beta|gamma|delta)/);
+    if (!match) {
+      respond(response, fixture(messages));
+      return;
+    }
+    const name = match[1];
+    started.push(name);
+    if (started.length === 3) threeRunning.resolve();
+    await gates.get(name).promise;
+    if (!response.destroyed) respond(response, undefined, '完成 ' + name);
+  });
+  t.after(() => {
+    for (const gate of gates.values()) gate.resolve();
+  });
+  const folders = names.map(name => join(rig.profile, name));
+  await Promise.all(folders.map(folder => mkdir(folder)));
+  const alphaCsv = join(folders[0], 'orders.csv');
+  const betaCsv = join(folders[1], 'orders.csv');
+  for (const csv of [alphaCsv, betaCsv]) {
+    await writeFile(csv, 'month,region,orders\n1,north,10\n1,south,20\n');
+  }
+  const app = await rig.launch();
+  await app.evaluate(({ dialog }, folders) => {
+    let index = 0;
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folders[index++]] });
+  }, folders);
+  const page = await app.firstWindow();
+  const nav = page.getByRole('navigation', { name: '会话' });
+  const project = name => nav.getByRole('button', { name: new RegExp(name) });
+  const send = async text => {
+    await page.getByRole('textbox', { name: '问题' }).fill(text);
+    await page.getByRole('button', { name: '发送' }).click();
+  };
+
+  for (const name of names) {
+    await nav.getByRole('button', { name: '新建项目' }).click({ timeout: 3000 });
+    await project(name).waitFor();
+    await send('并行 ' + name);
+  }
+  await threeRunning.promise;
+  await nav.getByRole('button', { name: /delta.*排队/ }).waitFor();
+  assert.deepEqual([...started].sort(), ['alpha', 'beta', 'gamma']);
+  gates.get('alpha').resolve();
+  await nav.getByRole('button', { name: /delta.*运行中/ }).waitFor();
+  for (const name of ['beta', 'gamma', 'delta']) gates.get(name).resolve();
+  await page.getByText('完成 delta', { exact: true }).waitFor();
+  await project('alpha').click();
+  await page.getByText('完成 alpha', { exact: true }).waitFor();
+  const current = page.locator('.project-pane:visible');
+  assert.equal(await current.getByText('完成 delta', { exact: true }).count(), 0);
+
+  const chart = async csv => {
+    await current.getByLabel('导入 CSV').setInputFiles(csv);
+    await current.getByText('orders.csv', { exact: true }).waitFor();
+    await send('分析这份 CSV');
+    await current.getByText('按月统计订单', { exact: true }).waitFor();
+    await page.getByRole('status').waitFor({ state: 'hidden' });
+  };
+  const files = async folder => (await readdir(folder)).filter(name => name.startsWith('scenix-dashboard-'));
+  const approval = page.getByRole('group', { name: '操作审批' });
+  await chart(alphaCsv);
+  await send('导出仪表盘');
+  await approval.waitFor();
+  await project('beta').click();
+  await nav.getByRole('button', { name: /alpha.*待审批/ }).waitFor();
+  assert.deepEqual(await files(folders[0]), []);
+
+  await project('alpha').click();
+  await approval.getByRole('button', { name: '允许一次' }).click();
+  await page.getByRole('status').waitFor({ state: 'hidden' });
+  assert.equal((await files(folders[0])).length, 1);
+  await send('导出仪表盘');
+  await approval.getByRole('button', { name: '始终允许所有操作' }).click();
+  await page.getByRole('status').waitFor({ state: 'hidden' });
+  assert.equal((await files(folders[0])).length, 2);
+  await send('导出仪表盘');
+  await page.getByRole('status').waitFor({ state: 'hidden' });
+  assert.equal((await files(folders[0])).length, 3);
+  assert.equal(await approval.count(), 0);
+
+  await project('beta').click();
+  await chart(betaCsv);
+  await send('导出仪表盘');
+  await approval.getByRole('button', { name: '拒绝' }).click();
+  await page.getByRole('status').waitFor({ state: 'hidden' });
+  assert.deepEqual(await files(folders[1]), []);
+
+  await rig.close();
+  const resumed = await (await rig.launch()).firstWindow();
+  const resumedNav = resumed.getByRole('navigation', { name: '会话' });
+  await resumedNav.getByRole('button', { name: 'alpha', exact: true }).click();
+  const resumedProject = resumed.locator('.project-pane:visible');
+  await resumedProject.getByText('完成 alpha', { exact: true }).waitFor();
+  assert.equal(await resumedProject.getByText('完成 delta', { exact: true }).count(), 0);
+  await resumedProject.getByRole('textbox', { name: '问题' }).fill('生成互动卡片');
+  await resumedProject.getByRole('button', { name: '发送' }).click();
+  await resumedProject.getByText('原始标题', { exact: true }).waitFor();
+  const continuation = rig.requests.findLast(messages => JSON.stringify(messages.at(-1).content).includes('生成互动卡片'));
+  assert.ok(continuation.some(message => JSON.stringify(message.content).includes('并行 alpha')));
+});

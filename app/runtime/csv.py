@@ -1,0 +1,112 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["duckdb==1.4.4"]
+# ///
+
+import json
+import math
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+import duckdb
+
+
+def schema(connection):
+    return connection.execute("DESCRIBE source").fetchall()
+
+
+def profile(connection):
+    row_count = connection.execute("SELECT count(*) FROM source").fetchone()[0]
+    return {
+        "rowCount": row_count,
+        "columns": [{"name": column[0], "type": column[1]} for column in schema(connection)],
+    }
+
+
+def import_csv(database, source, query, selected):
+    # A fixed staging filename keeps CSV glob syntax from expanding a user's filename.
+    with tempfile.TemporaryDirectory(dir=Path(database).parent) as folder:
+        staging = Path(folder) / "input.csv"
+        shutil.copyfile(source, staging)
+        with duckdb.connect(database, config={"autoload_known_extensions": False}) as connection:
+            connection.execute("CREATE TABLE source AS SELECT * FROM read_csv(?, header=true)", [str(staging)])
+            shape = profile(connection)
+            projection = aggregate(connection, query, selected, True) if query is not None else None
+            return {"profile": shape, "projection": projection}
+
+
+def identifier(columns, name):
+    if name not in columns:
+        raise ValueError(f"CSV 没有列 {name!r}。")
+    return '"' + name.replace('"', '""') + '"'
+
+
+def aggregate(connection, query, selected, include_options):
+    columns = {name: kind for name, kind, *_ in schema(connection)}
+    dimension = identifier(columns, query["dimension"])
+    metric = query.get("metric")
+    expression = "count(*)"
+    if metric is not None:
+        column = identifier(columns, metric)
+        if not columns[metric].startswith((
+            "TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT",
+            "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT", "UHUGEINT",
+            "FLOAT", "DOUBLE", "DECIMAL",
+        )):
+            raise ValueError(f"列 {metric!r} 需要是数值才能求和。")
+        expression = f"sum({column})"
+    conditions = [f"{dimension} IS NOT NULL"]
+    params = []
+    options = []
+    if "filterColumn" in query:
+        filter_column = identifier(columns, query["filterColumn"])
+        if include_options:
+            options = [item[0] for item in connection.execute(f"""
+                SELECT DISTINCT CAST({filter_column} AS VARCHAR) AS label FROM source
+                WHERE {filter_column} IS NOT NULL ORDER BY label LIMIT 50
+            """).fetchall()]
+            if selected not in options:
+                selected = None
+        if selected is not None:
+            conditions.append(f"CAST({filter_column} AS VARCHAR) = ?")
+            params.append(selected)
+    where = " AND ".join(conditions)
+    values = connection.execute(f"""
+        SELECT CAST({dimension} AS VARCHAR) AS label, {expression} AS value
+        FROM source WHERE {where}
+        GROUP BY {dimension} ORDER BY {dimension} LIMIT 100
+    """, params).fetchall()
+    rows = []
+    for label, value in values:
+        if value is not None and math.isfinite(value):
+            rows.append({"label": label, "value": float(value)})
+    return {"rows": rows, "options": options, "selection": selected}
+
+
+def main():
+    request = json.load(sys.stdin)
+    if request["operation"] == "import":
+        response = import_csv(
+            request["database"], request["source"], request.get("query"), request.get("selected"),
+        )
+    elif request["operation"] in {"aggregate", "sample"}:
+        with duckdb.connect(request["database"], read_only=True, config={"enable_external_access": False}) as connection:
+            if request["operation"] == "sample":
+                names = [column[0] for column in schema(connection)[:12]]
+                select_list = ", ".join(
+                    f"substr(CAST({identifier(names, name)} AS VARCHAR), 1, 120)" for name in names
+                )
+                response = [dict(zip(names, row)) for row in connection.execute(
+                    f"SELECT {select_list} FROM source LIMIT 3"
+                ).fetchall()]
+            else:
+                response = aggregate(connection, request["query"], request["selected"], request["includeOptions"])
+    else:
+        raise ValueError("未知的 CSV 操作。")
+    print(json.dumps(response, ensure_ascii=False, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()
