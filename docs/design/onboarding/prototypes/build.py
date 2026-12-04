@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 CACHE = Path("/Users/kris/Codes/design-taste/design-library/.cache")
-FONT_DIRS = ["geist/package/files", "jetbrains-mono/package/files", "ibm-plex-sans/package/files"]
+FONT_DIRS = ["geist/package/files", "jetbrains-mono/package/files", "ibm-plex-sans/package/files", "inter-tight/package/files"]
 ICON_DIR = CACHE / "lucide/package/icons"
 
 
@@ -33,10 +33,20 @@ def icon(name):
     return svg.replace("<svg", '<svg class="i" aria-hidden="true"', 1).strip()
 
 
+BRAND_DIR = Path(__file__).resolve().parents[2] / "brand"
+
+
+def brand(name):
+    """品牌图标（单色，跟随 currentColor）；没有官方图标的用 {{icon:}} 的 Lucide 代替。"""
+    svg = (BRAND_DIR / f"{name}.svg").read_text().strip()
+    return svg.replace("<svg", '<svg class="i" aria-hidden="true"', 1)
+
+
 def build(source):
     text = source.read_text()
     text = re.sub(r"\{\{include:([^}]+)\}\}", lambda m: (source.parent / m.group(1)).read_text(), text)
     text = re.sub(r"\{\{font:([^}]+)\}\}", lambda m: font(m.group(1)), text)
+    text = re.sub(r"\{\{brand:([^}]+)\}\}", lambda m: brand(m.group(1)), text)
     text = re.sub(r"\{\{icon:([^}]+)\}\}", lambda m: icon(m.group(1)), text)
     target = source.with_name(source.name.replace(".src.html", ".html"))
     target.write_text(text)
@@ -44,5 +54,6 @@ def build(source):
 
 
 if __name__ == "__main__":
-    for source in sorted(Path(__file__).parent.glob("*.src.html")):
+    folder = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent
+    for source in sorted(folder.glob("*.src.html")):
         build(source)

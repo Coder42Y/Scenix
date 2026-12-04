@@ -76,6 +76,8 @@ label.field input, label.field select { margin-top: 4px; }
 .list button { display: flex; justify-content: space-between; padding: 10px 12px; border: 0; border-radius: 10px; background: none; font: inherit; color: inherit; cursor: pointer; text-align: left; }
 .list button:hover { background: var(--accent-soft); }
 .list small { color: var(--text-muted); }
+.who { display: inline-flex; align-items: center; gap: 10px; }
+.who .i { width: 18px; height: 18px; }
 .picker { padding: 16px; margin-bottom: 10px; border: 1.5px solid var(--border); border-radius: 14px; display: grid; gap: 12px; }
 .picker h3 { margin: 0; font-size: 15px; font-weight: 500; display: flex; gap: 10px; align-items: baseline; }
 .picker h3 small { font: 12px/1 var(--mono); color: var(--text-muted); }
@@ -100,14 +102,14 @@ label.field input, label.field select { margin-top: 4px; }
   <div class="progress" aria-label="进度"><i class="on"></i><i></i><i></i><i></i><span id="where">1 / 3</span></div>
 
   <div class="step" id="s1">
-    <h1>选一个 Runtime</h1>
-    <p class="lead">Scenix 靠它跑分析。本机已有的可以直接用，可多选。</p>
+    <h1>选择 Runtime</h1>
+    <p class="lead">Scenix 靠它跑分析，可多选。</p>
     <div class="tiles">
-      <label class="tile"><input type="checkbox" name="rt" value="claude-code" checked><span class="badge">{{icon:terminal}}</span><span><b>Claude Code</b><small class="mono">2.1.312 · 本机已安装</small></span><span class="mark">{{icon:check}}</span></label>
-      <label class="tile"><input type="checkbox" name="rt" value="codex"><span class="badge">{{icon:terminal}}</span><span><b>Codex</b><small class="mono">0.173.0 · 本机已安装</small></span><span class="mark">{{icon:check}}</span></label>
-      <label class="tile"><input type="checkbox" name="rt" value="agy"><span class="badge">{{icon:terminal}}</span><span><b>AGY</b><small class="mono">1.5.24 · 本机已安装</small></span><span class="mark">{{icon:check}}</span></label>
-      <label class="tile"><input type="checkbox" name="rt" value="pi"><span class="badge">{{icon:terminal}}</span><span><b>Pi</b><small class="mono">1.7.0 · 本机已安装</small></span><span class="mark">{{icon:check}}</span></label>
-      <label class="tile"><input type="checkbox" name="rt" value="builtin" id="builtin"><span class="badge">{{icon:plug}}</span><span><b>Scenix 内置</b><small>不依赖本机工具，需要登录或填 API key</small></span><span class="mark">{{icon:check}}</span></label>
+      <label class="tile"><input type="checkbox" name="rt" value="claude-code" checked><span class="badge">{{brand:claude}}</span><span><b>Claude Code</b><small class="mono">2.1.312 · 本机已安装</small></span><span class="mark">{{icon:check}}</span></label>
+      <label class="tile"><input type="checkbox" name="rt" value="codex"><span class="badge">{{brand:codex}}</span><span><b>Codex</b><small class="mono">0.173.0 · 本机已安装</small></span><span class="mark">{{icon:check}}</span></label>
+      <label class="tile"><input type="checkbox" name="rt" value="agy"><span class="badge">{{brand:antigravity}}</span><span><b>AGY</b><small class="mono">1.5.24 · 本机已安装</small></span><span class="mark">{{icon:check}}</span></label>
+      <label class="tile"><input type="checkbox" name="rt" value="pi"><span class="badge">{{brand:pi}}</span><span><b>Pi</b><small class="mono">1.7.0 · 本机已安装</small></span><span class="mark">{{icon:check}}</span></label>
+      <label class="tile"><input type="checkbox" name="rt" value="builtin" id="builtin"><span class="badge">{{icon:plug}}</span><span><b>Scenix 内置</b><small>不依赖本机工具，需要登录订阅或填 API key</small></span><span class="mark">{{icon:check}}</span></label>
     </div>
   </div>
 
@@ -119,10 +121,10 @@ label.field input, label.field select { margin-top: 4px; }
     <details>
       <summary>其他订阅 <span>{{icon:chevron-down}}</span></summary>
       <div class="in list">
-        <button>GitHub Copilot <small>登录</small></button>
-        <button>Kimi Code <small>登录</small></button>
-        <button>xAI（Grok） <small>登录</small></button>
-        <button>OpenRouter <small>登录</small></button>
+        <button><span class="who">{{brand:copilot}}GitHub Copilot</span> <small>登录</small></button>
+        <button><span class="who">{{brand:kimi}}Kimi Code</span> <small>登录</small></button>
+        <button><span class="who">{{brand:xai}}xAI（Grok）</span> <small>登录</small></button>
+        <button><span class="who">{{brand:openrouter}}OpenRouter</span> <small>登录</small></button>
       </div>
     </details>
     <details>
@@ -130,11 +132,13 @@ label.field input, label.field select { margin-top: 4px; }
       <div class="in">
         <input type="search" placeholder="搜索厂商，例如 DeepSeek" aria-label="搜索厂商">
         <div class="list">
-          <button>DeepSeek <small>2 个模型</small></button>
-          <button>OpenAI <small>47 个模型</small></button>
-          <button>Anthropic <small>18 个模型</small></button>
-          <button>Google Gemini <small>26 个模型</small></button>
-          <button>Mistral <small>34 个模型</small></button>
+          <button><span class="who">{{brand:deepseek}}DeepSeek</span> <small>2 个模型</small></button>
+          <button><span class="who">{{brand:openai}}OpenAI</span> <small>47 个模型</small></button>
+          <button><span class="who">{{brand:anthropic}}Anthropic</span> <small>18 个模型</small></button>
+          <button><span class="who">{{brand:gemini}}Google Gemini</span> <small>26 个模型</small></button>
+          <button><span class="who">{{brand:mistral}}Mistral</span> <small>34 个模型</small></button>
+          <button><span class="who">{{brand:qwen}}通义千问</span> <small>21 个模型</small></button>
+          <button><span class="who">{{brand:zhipu}}智谱 GLM</span> <small>9 个模型</small></button>
         </div>
         <label class="field">API key<input type="password" placeholder="sk-…" autocomplete="off"></label>
         <p style="margin:12px 0 0"><button class="btn">测试连接</button></p>

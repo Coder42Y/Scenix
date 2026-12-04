@@ -1,0 +1,1095 @@
+{
+  "title": "Scenix 主界面 · 设计规范",
+  "slug": "scenix-shell",
+  "direction": "quiet-precision",
+  "base": "shadcn-ui",
+  "catalog": [
+    "lucide",
+    "inter-tight",
+    "jetbrains-mono",
+    "noto-sans-sc"
+  ],
+  "dials": {
+    "variance": 3,
+    "motion": 3,
+    "density": 6
+  },
+  "stylesheet": "styles.css",
+  "tokens": {
+    "neutral": [
+      "oklch(0.972 0.002 270)",
+      "oklch(0.945 0.003 270)",
+      "oklch(0.9 0.003 270)",
+      "oklch(0.55 0.006 270)",
+      "oklch(0.22 0.005 270)"
+    ],
+    "semantic": {
+      "primary": "oklch(0.58 0.16 245)",
+      "secondary": "oklch(0.55 0.006 270)",
+      "tertiary": "oklch(0.68 0.008 270)",
+      "info": "oklch(0.58 0.16 245)",
+      "success": "oklch(0.64 0.16 150)",
+      "warning": "oklch(0.74 0.15 70)",
+      "danger": "oklch(0.6 0.2 25)"
+    },
+    "fonts": {
+      "display": "-apple-system, \"Inter Tight\", \"PingFang SC\", \"Noto Sans SC\", sans-serif",
+      "body": "-apple-system, \"Inter Tight\", \"PingFang SC\", \"Noto Sans SC\", sans-serif",
+      "mono": "ui-monospace, \"SF Mono\", \"JetBrains Mono\", Menlo, monospace"
+    },
+    "type_scale": [
+      12,
+      12.5,
+      13,
+      15,
+      22,
+      32
+    ],
+    "radius": {
+      "sm": "8px",
+      "md": "12px",
+      "lg": "20px"
+    },
+    "shadow": {
+      "card": "0 0 0 0.5px oklch(0.22 0.005 270 / 0.1), 0 1px 2px oklch(0.22 0.005 270 / 0.06), 0 8px 24px -12px oklch(0.22 0.005 270 / 0.14)",
+      "overlay": "0 0 0 0.5px oklch(0.22 0.005 270 / 0.12), 0 16px 48px -16px oklch(0.22 0.005 270 / 0.3)"
+    },
+    "spacing": [
+      4,
+      8,
+      12,
+      16,
+      24,
+      32,
+      48
+    ],
+    "sample_text": "华东区 8 月销售额 ¥2.84M",
+    "css_vars": [
+      {
+        "group": "表面与文字",
+        "items": [
+          {
+            "name": "--bg",
+            "light": "oklch(0.972 0.002 270)",
+            "dark": "oklch(0.17 0.003 270)",
+            "note": "窗口底色"
+          },
+          {
+            "name": "--sidebar",
+            "light": "color-mix(in oklch, oklch(0.94 0.004 270) 82%, transparent)",
+            "dark": "color-mix(in oklch, oklch(0.21 0.004 270) 80%, transparent)",
+            "note": "会话列表底色，半透明毛玻璃"
+          },
+          {
+            "name": "--surface",
+            "light": "oklch(1 0 0)",
+            "dark": "oklch(0.215 0.004 270)",
+            "note": "卡片、面板"
+          },
+          {
+            "name": "--raised",
+            "light": "oklch(0.985 0.002 270)",
+            "dark": "oklch(0.25 0.005 270)",
+            "note": "悬浮、嵌套"
+          },
+          {
+            "name": "--tint",
+            "light": "oklch(0.945 0.003 270)",
+            "dark": "oklch(0.27 0.005 270)",
+            "note": "hover、分段控件底、标签底"
+          },
+          {
+            "name": "--border",
+            "light": "oklch(0.9 0.003 270)",
+            "dark": "oklch(0.31 0.005 270)",
+            "note": "1px 分隔线"
+          },
+          {
+            "name": "--text",
+            "light": "oklch(0.22 0.005 270)",
+            "dark": "oklch(0.95 0.003 270)",
+            "note": "正文"
+          },
+          {
+            "name": "--text-muted",
+            "light": "oklch(0.55 0.006 270)",
+            "dark": "oklch(0.7 0.006 270)",
+            "note": "次要文字"
+          }
+        ]
+      },
+      {
+        "group": "强调色与语义色",
+        "items": [
+          {
+            "name": "--accent",
+            "light": "oklch(0.58 0.16 245)",
+            "dark": "oklch(0.7 0.14 245)",
+            "note": "主按钮、选中、焦点"
+          },
+          {
+            "name": "--accent-fg",
+            "light": "oklch(1 0 0)",
+            "dark": "oklch(0.15 0.01 245)",
+            "note": "accent 上的文字"
+          },
+          {
+            "name": "--accent-soft",
+            "light": "color-mix(in oklch, var(--accent) 10%, transparent)",
+            "dark": "",
+            "note": "accent 的 10% 浅底"
+          },
+          {
+            "name": "--success",
+            "light": "oklch(0.64 0.16 150)",
+            "dark": "oklch(0.74 0.16 150)",
+            "note": "成功、上升、正常"
+          },
+          {
+            "name": "--warning",
+            "light": "oklch(0.74 0.15 70)",
+            "dark": "oklch(0.8 0.15 75)",
+            "note": "警告、待审批"
+          },
+          {
+            "name": "--danger",
+            "light": "oklch(0.6 0.2 25)",
+            "dark": "oklch(0.7 0.19 25)",
+            "note": "错误、下降"
+          },
+          {
+            "name": "--info",
+            "light": "oklch(0.58 0.16 245)",
+            "dark": "oklch(0.7 0.14 245)",
+            "note": "提示"
+          }
+        ]
+      },
+      {
+        "group": "图表分类色",
+        "items": [
+          {
+            "name": "--c1",
+            "light": "oklch(0.58 0.16 245)",
+            "dark": "oklch(0.7 0.14 245)",
+            "note": "图表主系列（= accent）"
+          },
+          {
+            "name": "--c2",
+            "light": "oklch(0.75 0.15 65)",
+            "dark": "oklch(0.8 0.14 70)",
+            "note": "图表对比色"
+          },
+          {
+            "name": "--c3",
+            "light": "oklch(0.68 0.11 195)",
+            "dark": "oklch(0.76 0.11 195)",
+            "note": "图表第三类"
+          },
+          {
+            "name": "--c4",
+            "light": "oklch(0.65 0.19 10)",
+            "dark": "oklch(0.74 0.17 10)",
+            "note": "图表第四类"
+          },
+          {
+            "name": "--c5",
+            "light": "oklch(0.58 0.17 295)",
+            "dark": "oklch(0.72 0.15 295)",
+            "note": "图表第五类"
+          },
+          {
+            "name": "--c6",
+            "light": "oklch(0.68 0.008 270)",
+            "dark": "oklch(0.7 0.01 270)",
+            "note": "参照、其他"
+          }
+        ]
+      },
+      {
+        "group": "字体、圆角、阴影",
+        "items": [
+          {
+            "name": "--font",
+            "light": "-apple-system, BlinkMacSystemFont, \"Inter Tight\", \"PingFang SC\", \"Noto Sans SC\", sans-serif",
+            "dark": "",
+            "note": "正文和标题字体栈"
+          },
+          {
+            "name": "--mono",
+            "light": "ui-monospace, \"SF Mono\", \"JetBrains Mono\", Menlo, monospace",
+            "dark": "",
+            "note": "数字、路径、工具名"
+          },
+          {
+            "name": "--r-sm",
+            "light": "8px",
+            "dark": "",
+            "note": "控件圆角"
+          },
+          {
+            "name": "--r-md",
+            "light": "12px",
+            "dark": "",
+            "note": "卡片圆角"
+          },
+          {
+            "name": "--r-lg",
+            "light": "20px",
+            "dark": "",
+            "note": "弹窗圆角"
+          },
+          {
+            "name": "--lift",
+            "light": "0 0 0 0.5px color-mix(in oklch, var(--text) 10%, transparent), 0 1px 2px color-mix(in oklch, var(--text) 6%, transparent), 0 8px 24px -12px color-mix(in oklch, var(--text) 14%, transparent)",
+            "dark": "",
+            "note": "卡片阴影"
+          },
+          {
+            "name": "--float",
+            "light": "0 0 0 0.5px color-mix(in oklch, var(--text) 12%, transparent), 0 16px 48px -16px color-mix(in oklch, var(--text) 30%, transparent)",
+            "dark": "",
+            "note": "浮层阴影"
+          }
+        ]
+      }
+    ]
+  },
+  "copy_rules": [
+    "主操作用「动词 + 名词」：导出 CSV、允许一次、新建会话；单义的次操作可以简写：拒绝、重试、收起。",
+    "报错写原因和下一步，不道歉，不用感叹号。",
+    "不用「请」「您」；状态用名词短语：分析中、等你批准、已完成。",
+    "中文用全角标点，数字和千分位保持半角：18,420、¥2.84M。",
+    "Runtime、模型、工具名保持原文：Claude Code、gpt-6.2-sol、csv_dashboard。",
+    "图表和卡片标题写结论句，不写「趋势」「概览」。"
+  ],
+  "screens": [
+    {
+      "name": "主界面",
+      "file": "screens/main.html",
+      "dark_file": "screens/main-dark.html"
+    },
+    {
+      "name": "新建会话（空画布）",
+      "file": "screens/main-empty.html",
+      "dark_file": "screens/main-empty.html"
+    }
+  ],
+  "components": [
+    {
+      "id": "button",
+      "name": "Button 按钮",
+      "category": "输入",
+      "source": "shadcn-ui",
+      "interface": "interface ButtonProps {\n  label: string;            // 主操作：动词 + 名词；单义次操作可简写\n  variant?: 'primary' | 'secondary' | 'ghost' | 'icon';\n  loading?: boolean;\n  disabled?: boolean;\n  onClick(): void;\n}",
+      "props": [
+        {
+          "name": "label",
+          "desc": "动词 + 名词",
+          "type": "string",
+          "default": "-"
+        },
+        {
+          "name": "variant",
+          "desc": "primary 每屏最多一个；ghost 用于收起、取消；icon 必须带 aria-label",
+          "type": "'primary' | 'secondary' | 'ghost' | 'icon'",
+          "default": "secondary"
+        },
+        {
+          "name": "loading",
+          "desc": "加载中，禁止重复点击",
+          "type": "boolean",
+          "default": "false"
+        }
+      ],
+      "states": [
+        {
+          "name": "default",
+          "file": "states/btn-default.html"
+        },
+        {
+          "name": "hover-focus",
+          "file": "states/btn-hover.html"
+        },
+        {
+          "name": "loading",
+          "file": "states/btn-loading.html"
+        },
+        {
+          "name": "disabled",
+          "file": "states/btn-disabled.html"
+        },
+        {
+          "name": "dark",
+          "file": "states/btn-default.html"
+        }
+      ],
+      "skipped_states": {
+        "empty": "按钮没有空状态",
+        "error": "错误由调用方在按钮旁展示",
+        "selected": "按钮没有选中态"
+      }
+    },
+    {
+      "id": "segmented",
+      "name": "Segmented 分段控件",
+      "category": "输入",
+      "source": "shadcn-ui",
+      "interface": "interface SegmentedProps<T extends string> {\n  options: { value: T; label: string; disabled?: boolean; reason?: string }[];\n  value: T;\n  onChange(value: T): void;\n}",
+      "props": [
+        {
+          "name": "options",
+          "desc": "选项，disabled 的要写 reason",
+          "type": "{ value; label; disabled?; reason? }[]",
+          "default": "-"
+        },
+        {
+          "name": "value",
+          "desc": "当前值",
+          "type": "T",
+          "default": "-"
+        }
+      ],
+      "states": [
+        {
+          "name": "default",
+          "file": "states/seg-default.html"
+        },
+        {
+          "name": "hover-focus",
+          "file": "states/seg-focus.html"
+        },
+        {
+          "name": "disabled",
+          "file": "states/seg-disabled.html"
+        },
+        {
+          "name": "selected",
+          "file": "states/seg-selected.html"
+        },
+        {
+          "name": "dark",
+          "file": "states/seg-default.html"
+        }
+      ],
+      "skipped_states": {
+        "loading": "分段控件不会处于加载中",
+        "empty": "分段控件至少有一个选项",
+        "error": "不可选的档位直接置灰并写原因，不报错"
+      }
+    },
+    {
+      "id": "runtime-chip",
+      "name": "RuntimeChip Runtime 选择条",
+      "category": "导航",
+      "source": "shadcn-ui",
+      "interface": "interface RuntimeChipProps {\n  runtime: RuntimeId;\n  model: ModelChoice;\n  level: ThinkingLevel;\n  status: 'ready' | 'detecting' | 'busy' | 'missing';\n  onOpen(): void;\n}",
+      "props": [
+        {
+          "name": "runtime",
+          "desc": "当前 Runtime",
+          "type": "RuntimeId",
+          "default": "-"
+        },
+        {
+          "name": "status",
+          "desc": "检测与占用状态",
+          "type": "'ready' | 'detecting' | 'busy' | 'missing'",
+          "default": "ready"
+        }
+      ],
+      "states": [
+        {
+          "name": "default",
+          "file": "states/chip-default.html"
+        },
+        {
+          "name": "hover-focus",
+          "file": "states/chip-hover.html"
+        },
+        {
+          "name": "loading",
+          "file": "states/chip-loading.html"
+        },
+        {
+          "name": "disabled",
+          "file": "states/chip-disabled.html"
+        },
+        {
+          "name": "error",
+          "file": "states/chip-error.html"
+        },
+        {
+          "name": "dark",
+          "file": "states/chip-default.html"
+        }
+      ],
+      "skipped_states": {
+        "empty": "至少存在内置 Runtime，不会为空",
+        "selected": "选中态属于弹出的列表，不在这个 chip 上"
+      }
+    },
+    {
+      "id": "session-item",
+      "name": "SessionItem 会话项",
+      "category": "导航",
+      "source": "shadcn-ui",
+      "interface": "interface SessionItemProps {\n  session: Session;\n  current: boolean;\n  onSelect(id: string): void;\n}",
+      "props": [
+        {
+          "name": "session",
+          "desc": "会话",
+          "type": "Session",
+          "default": "-"
+        },
+        {
+          "name": "current",
+          "desc": "是否当前会话",
+          "type": "boolean",
+          "default": "false"
+        }
+      ],
+      "states": [
+        {
+          "name": "default",
+          "file": "states/session-default.html"
+        },
+        {
+          "name": "hover-focus",
+          "file": "states/session-hover.html"
+        },
+        {
+          "name": "selected",
+          "file": "states/session-selected.html"
+        },
+        {
+          "name": "loading",
+          "file": "states/session-loading.html"
+        },
+        {
+          "name": "empty",
+          "file": "states/session-empty.html"
+        },
+        {
+          "name": "error",
+          "file": "states/session-error.html"
+        },
+        {
+          "name": "dark",
+          "file": "states/session-default.html"
+        }
+      ],
+      "skipped_states": {
+        "disabled": "会话项不会被禁用，运行中也可切换查看"
+      }
+    },
+    {
+      "id": "kpi-card",
+      "name": "KpiCard 指标卡",
+      "category": "数据展示",
+      "source": "shadcn-ui",
+      "interface": "interface KpiCardProps {\n  label: string;\n  value: string;          // 已格式化，带单位\n  delta?: { text: string; sentiment: 'good' | 'bad' | 'neutral' };  // 升降写在 text 里（+/-），颜色看业务好坏\n  onDrill?(): void;\n}",
+      "props": [
+        {
+          "name": "label",
+          "desc": "指标名",
+          "type": "string",
+          "default": "-"
+        },
+        {
+          "name": "value",
+          "desc": "数字，tabular-nums",
+          "type": "string",
+          "default": "-"
+        },
+        {
+          "name": "delta",
+          "desc": "对比值，要写清基准；颜色由 sentiment 决定，不由升降决定",
+          "type": "{ text; sentiment }",
+          "default": "-"
+        }
+      ],
+      "states": [
+        {
+          "name": "default",
+          "file": "states/kpi-default.html"
+        },
+        {
+          "name": "hover-focus",
+          "file": "states/kpi-hover.html"
+        },
+        {
+          "name": "loading",
+          "file": "states/kpi-loading.html"
+        },
+        {
+          "name": "empty",
+          "file": "states/kpi-empty.html"
+        },
+        {
+          "name": "error",
+          "file": "states/kpi-error.html"
+        },
+        {
+          "name": "dark",
+          "file": "states/kpi-default.html"
+        }
+      ],
+      "skipped_states": {
+        "disabled": "指标卡没有禁用态",
+        "selected": "指标卡没有选中态"
+      }
+    },
+    {
+      "id": "chart-card",
+      "name": "ChartCard 图表卡",
+      "category": "数据展示",
+      "source": "shadcn-ui",
+      "interface": "interface ChartCardProps {\n  title: string;          // 写结论句\n  note: string;           // 口径：指标、单位、范围\n  spec: Record<string, unknown>;          // Vega-Lite v6 TopLevelSpec，配色取 --c1 到 --c6\n  rows: Record<string, unknown>[];\n  state: 'ready' | 'loading' | 'empty' | 'error';\n}",
+      "props": [
+        {
+          "name": "title",
+          "desc": "结论句标题",
+          "type": "string",
+          "default": "-"
+        },
+        {
+          "name": "note",
+          "desc": "口径说明",
+          "type": "string",
+          "default": "-"
+        },
+        {
+          "name": "spec",
+          "desc": "Vega-Lite v6 规格，由 a2ui_render 产出",
+          "type": "Record<string, unknown>",
+          "default": "-"
+        },
+        {
+          "name": "rows",
+          "desc": "图表数据行",
+          "type": "Record<string, unknown>[]",
+          "default": "-"
+        }
+      ],
+      "states": [
+        {
+          "name": "default",
+          "file": "states/chart-default.html"
+        },
+        {
+          "name": "loading",
+          "file": "states/chart-loading.html"
+        },
+        {
+          "name": "empty",
+          "file": "states/chart-empty.html"
+        },
+        {
+          "name": "error",
+          "file": "states/chart-error.html"
+        },
+        {
+          "name": "dark",
+          "file": "states/chart-default.html"
+        }
+      ],
+      "skipped_states": {
+        "hover-focus": "图表 hover 的提示由图表库提供，样式用 --float 阴影",
+        "disabled": "图表卡没有禁用态",
+        "selected": "图表卡没有选中态"
+      },
+      "layout": "wide"
+    },
+    {
+      "id": "data-table",
+      "name": "DataTable 数据表",
+      "category": "数据展示",
+      "source": "shadcn-ui",
+      "interface": "interface DataTableProps<Row> {\n  columns: { key: keyof Row; label: string; numeric?: boolean }[];\n  rows: Row[];\n  selectedId?: string;\n  onSelectRow?(id: string): void;\n  state: 'ready' | 'loading' | 'empty' | 'error';\n}",
+      "props": [
+        {
+          "name": "columns",
+          "desc": "列定义，numeric 右对齐加 tabular-nums",
+          "type": "Column[]",
+          "default": "-"
+        },
+        {
+          "name": "rows",
+          "desc": "行",
+          "type": "Row[]",
+          "default": "-"
+        }
+      ],
+      "states": [
+        {
+          "name": "default",
+          "file": "states/table-default.html"
+        },
+        {
+          "name": "hover-focus",
+          "file": "states/table-hover.html"
+        },
+        {
+          "name": "loading",
+          "file": "states/table-loading.html"
+        },
+        {
+          "name": "empty",
+          "file": "states/table-empty.html"
+        },
+        {
+          "name": "error",
+          "file": "states/table-error.html"
+        },
+        {
+          "name": "selected",
+          "file": "states/table-selected.html"
+        },
+        {
+          "name": "dark",
+          "file": "states/table-default.html"
+        }
+      ],
+      "skipped_states": {
+        "disabled": "表格没有禁用态"
+      },
+      "layout": "wide"
+    },
+    {
+      "id": "chat-message",
+      "name": "ChatMessage 对话消息",
+      "category": "反馈",
+      "source": "custom",
+      "interface": "interface ChatMessageProps {\n  turn: ChatTurn;\n  streaming?: boolean;\n  onRetry?(): void;\n}",
+      "props": [
+        {
+          "name": "turn",
+          "desc": "一轮对话，含工具调用",
+          "type": "ChatTurn",
+          "default": "-"
+        },
+        {
+          "name": "streaming",
+          "desc": "正在返回",
+          "type": "boolean",
+          "default": "false"
+        }
+      ],
+      "states": [
+        {
+          "name": "default",
+          "file": "states/msg-default.html"
+        },
+        {
+          "name": "loading",
+          "file": "states/msg-loading.html"
+        },
+        {
+          "name": "error",
+          "file": "states/msg-error.html"
+        },
+        {
+          "name": "dark",
+          "file": "states/msg-default.html"
+        }
+      ],
+      "skipped_states": {
+        "hover-focus": "消息没有交互态",
+        "empty": "空对话显示引导文案，不是消息组件",
+        "disabled": "消息没有禁用态",
+        "selected": "消息没有选中态"
+      }
+    },
+    {
+      "id": "tool-call",
+      "name": "ToolCall 工具调用记录",
+      "category": "反馈",
+      "source": "custom",
+      "interface": "interface ToolCallProps {\n  name: string;           // 如 csv_dashboard\n  summary: string;\n  status: 'running' | 'done' | 'failed';\n}",
+      "props": [
+        {
+          "name": "name",
+          "desc": "工具名，等宽",
+          "type": "string",
+          "default": "-"
+        },
+        {
+          "name": "status",
+          "desc": "运行状态",
+          "type": "'running' | 'done' | 'failed'",
+          "default": "-"
+        }
+      ],
+      "states": [
+        {
+          "name": "default",
+          "file": "states/tool-default.html"
+        },
+        {
+          "name": "loading",
+          "file": "states/tool-loading.html"
+        },
+        {
+          "name": "error",
+          "file": "states/tool-error.html"
+        },
+        {
+          "name": "dark",
+          "file": "states/tool-default.html"
+        }
+      ],
+      "skipped_states": {
+        "hover-focus": "只读记录，无交互",
+        "empty": "没有调用时不渲染",
+        "disabled": "无禁用态",
+        "selected": "无选中态"
+      }
+    },
+    {
+      "id": "approval-card",
+      "name": "ApprovalCard 读盘审批卡",
+      "category": "反馈",
+      "source": "shadcn-ui",
+      "interface": "interface ApprovalCardProps {\n  request: ApprovalRequest;\n  deciding: boolean;\n  onDecide(decision: 'once' | 'always' | 'deny'): void;   // always = 始终允许所有操作，对应 renderer.jsx 的 decide('always')\n}",
+      "props": [
+        {
+          "name": "request",
+          "desc": "审批请求，含路径",
+          "type": "ApprovalRequest",
+          "default": "-"
+        },
+        {
+          "name": "deciding",
+          "desc": "已提交等待中",
+          "type": "boolean",
+          "default": "false"
+        }
+      ],
+      "states": [
+        {
+          "name": "default",
+          "file": "states/approval-default.html"
+        },
+        {
+          "name": "hover-focus",
+          "file": "states/approval-hover.html"
+        },
+        {
+          "name": "disabled",
+          "file": "states/approval-disabled.html"
+        },
+        {
+          "name": "error",
+          "file": "states/approval-error.html"
+        },
+        {
+          "name": "dark",
+          "file": "states/approval-default.html"
+        }
+      ],
+      "skipped_states": {
+        "loading": "提交后进入 disabled 态",
+        "empty": "没有请求时不渲染",
+        "selected": "审批结果写入对话，不在卡片上"
+      }
+    },
+    {
+      "id": "composer",
+      "name": "Composer 输入框",
+      "category": "输入",
+      "source": "shadcn-ui",
+      "interface": "interface ComposerProps {\n  value: string;\n  busy: boolean;\n  canSend: boolean;\n  onSend(text: string): void;\n  onStop(): void;\n  onAttach(files: File[]): void;\n  attachments?: { id: string; name: string; size: string }[];\n  onRemoveAttachment?(id: string): void;\n}",
+      "props": [
+        {
+          "name": "busy",
+          "desc": "分析进行中，按钮变停止",
+          "type": "boolean",
+          "default": "false"
+        },
+        {
+          "name": "attachments",
+          "desc": "已附加的文件，显示为可删除的 chip",
+          "type": "{ id; name; size }[]",
+          "default": "[]"
+        },
+        {
+          "name": "canSend",
+          "desc": "是否有可用 Runtime",
+          "type": "boolean",
+          "default": "-"
+        }
+      ],
+      "states": [
+        {
+          "name": "default",
+          "file": "states/composer-default.html"
+        },
+        {
+          "name": "hover-focus",
+          "file": "states/composer-focus.html"
+        },
+        {
+          "name": "loading",
+          "file": "states/composer-loading.html"
+        },
+        {
+          "name": "disabled",
+          "file": "states/composer-disabled.html"
+        },
+        {
+          "name": "error",
+          "file": "states/composer-error.html"
+        },
+        {
+          "name": "selected",
+          "file": "states/composer-attachment.html"
+        },
+        {
+          "name": "dark",
+          "file": "states/composer-default.html"
+        }
+      ],
+      "skipped_states": {
+        "empty": "空输入框就是 default，占位文案已展示"
+      }
+    },
+    {
+      "id": "runtime-tile",
+      "name": "RuntimeTile Runtime 卡片（首屏）",
+      "category": "输入",
+      "source": "shadcn-ui",
+      "interface": "interface RuntimeTileProps {\n  runtime: RuntimeId;\n  version?: string;\n  detected: boolean;\n  checked: boolean;\n  onToggle(): void;\n}",
+      "props": [
+        {
+          "name": "detected",
+          "desc": "本机是否检测到",
+          "type": "boolean",
+          "default": "-"
+        },
+        {
+          "name": "checked",
+          "desc": "是否选中",
+          "type": "boolean",
+          "default": "false"
+        }
+      ],
+      "states": [
+        {
+          "name": "default",
+          "file": "states/tile-default.html"
+        },
+        {
+          "name": "hover-focus",
+          "file": "states/tile-hover.html"
+        },
+        {
+          "name": "selected",
+          "file": "states/tile-selected.html"
+        },
+        {
+          "name": "disabled",
+          "file": "states/tile-disabled.html"
+        },
+        {
+          "name": "loading",
+          "file": "states/tile-loading.html"
+        },
+        {
+          "name": "error",
+          "file": "states/tile-error.html"
+        },
+        {
+          "name": "empty",
+          "file": "states/tile-empty.html"
+        },
+        {
+          "name": "dark",
+          "file": "states/tile-default.html"
+        }
+      ],
+      "skipped_states": {}
+    },
+    {
+      "id": "privacy-inspector",
+      "name": "PrivacyInspector 已发给模型的内容",
+      "category": "反馈",
+      "source": "shadcn-ui",
+      "interface": "interface PrivacyInspectorProps {\n  open: boolean;\n  samples: boolean;                 // 是否发送少量样本行\n  request?: { status: number | null; body: string };  // status 为 null 表示等待服务返回\n  busy: boolean;\n  onSamplesChange(value: boolean): void;\n  onClose(): void;\n}",
+      "props": [
+        {
+          "name": "samples",
+          "desc": "发送少量样本行，默认关闭",
+          "type": "boolean",
+          "default": "false"
+        },
+        {
+          "name": "request",
+          "desc": "最近一条模型请求，body 为完整请求体",
+          "type": "{ status; body } | undefined",
+          "default": "undefined"
+        },
+        {
+          "name": "busy",
+          "desc": "分析进行中，开关禁用",
+          "type": "boolean",
+          "default": "false"
+        }
+      ],
+      "states": [
+        {
+          "name": "default",
+          "file": "states/inspector-default.html"
+        },
+        {
+          "name": "hover-focus",
+          "file": "states/inspector-focus.html"
+        },
+        {
+          "name": "loading",
+          "file": "states/inspector-loading.html"
+        },
+        {
+          "name": "empty",
+          "file": "states/inspector-empty.html"
+        },
+        {
+          "name": "error",
+          "file": "states/inspector-error.html"
+        },
+        {
+          "name": "disabled",
+          "file": "states/inspector-disabled.html"
+        },
+        {
+          "name": "dark",
+          "file": "states/inspector-default.html"
+        }
+      ],
+      "skipped_states": {
+        "selected": "展开态由顶栏按钮的 aria-expanded 表达，面板本身没有选中态"
+      }
+    },
+    {
+      "id": "runtime-popover",
+      "name": "RuntimePopover Runtime 选择面板",
+      "category": "导航",
+      "source": "shadcn-ui",
+      "interface": "interface RuntimePopoverProps {\n  runtimes: DetectedRuntime[];\n  value: { runtime: RuntimeId; model: ModelChoice; level: ThinkingLevel };\n  detecting: boolean;\n  busy: boolean;\n  onChange(value: RuntimePopoverProps['value']): void;\n  onRedetect(): void;\n}",
+      "props": [
+        {
+          "name": "runtimes",
+          "desc": "本机检测结果，含 supportedPolicies",
+          "type": "DetectedRuntime[]",
+          "default": "-"
+        },
+        {
+          "name": "detecting",
+          "desc": "检测中",
+          "type": "boolean",
+          "default": "false"
+        },
+        {
+          "name": "busy",
+          "desc": "分析进行中，整体禁用",
+          "type": "boolean",
+          "default": "false"
+        }
+      ],
+      "states": [
+        {
+          "name": "default",
+          "file": "states/popover-default.html"
+        },
+        {
+          "name": "hover-focus",
+          "file": "states/popover-hover.html"
+        },
+        {
+          "name": "selected",
+          "file": "states/popover-selected.html"
+        },
+        {
+          "name": "loading",
+          "file": "states/popover-loading.html"
+        },
+        {
+          "name": "empty",
+          "file": "states/popover-empty.html"
+        },
+        {
+          "name": "error",
+          "file": "states/popover-error.html"
+        },
+        {
+          "name": "disabled",
+          "file": "states/popover-disabled.html"
+        },
+        {
+          "name": "dark",
+          "file": "states/popover-default.html"
+        }
+      ],
+      "skipped_states": {}
+    },
+    {
+      "id": "canvas-empty",
+      "name": "CanvasEmpty 画布空状态",
+      "category": "反馈",
+      "source": "shadcn-ui",
+      "interface": "interface CanvasEmptyProps {\n  importing: boolean;\n  error?: string;\n  examples: string[];\n  onPickFile(): void;\n  onDropFiles(files: File[]): void;\n  onAsk(question: string): void;\n}",
+      "props": [
+        {
+          "name": "importing",
+          "desc": "正在解析文件",
+          "type": "boolean",
+          "default": "false"
+        },
+        {
+          "name": "error",
+          "desc": "导入失败原因",
+          "type": "string | undefined",
+          "default": "undefined"
+        },
+        {
+          "name": "examples",
+          "desc": "常用问题，点击填入输入框",
+          "type": "string[]",
+          "default": "-"
+        }
+      ],
+      "states": [
+        {
+          "name": "default",
+          "file": "states/canvas-empty-default.html"
+        },
+        {
+          "name": "hover-focus",
+          "file": "states/canvas-empty-drag.html"
+        },
+        {
+          "name": "loading",
+          "file": "states/canvas-empty-loading.html"
+        },
+        {
+          "name": "error",
+          "file": "states/canvas-empty-error.html"
+        },
+        {
+          "name": "empty",
+          "file": "states/canvas-empty-default.html"
+        },
+        {
+          "name": "dark",
+          "file": "states/canvas-empty-default.html"
+        }
+      ],
+      "skipped_states": {
+        "disabled": "空画布始终可用，没有禁用态",
+        "selected": "空画布没有选中态"
+      },
+      "layout": "wide"
+    }
+  ],
+  "interfaces": "type RuntimeId = 'builtin' | 'pi' | 'claude-code' | 'codex' | 'agy';\ntype AccessPolicy = 'ask' | 'allow' | 'deny';          // 读取项目以外文件：询问、默认同意、拒绝\ntype ThinkingLevel = 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'default';   // default = 跟随 CLI 默认\n\ninterface ModelChoice { id: string; name: string; reasoning: boolean }\n\ninterface DetectedRuntime {\n  id: RuntimeId;\n  version?: string;\n  path?: string;            // 登录 shell 解析出的真实二进制，不是 shell 函数\n  status: 'ready' | 'missing' | 'error';\n  supportedPolicies: AccessPolicy[];   // Codex 只有 ['allow']\n}\n\ninterface Session {\n  id: string;\n  label: string;\n  runtime: RuntimeId;\n  phase: 'idle' | 'running' | 'waiting-approval' | 'done' | 'failed';\n  updatedAt: string;\n}\n\ninterface ChatTurn {\n  question: string;\n  tools: { name: string; summary: string; status: 'running' | 'done' | 'failed' }[];\n  answer?: string;\n  error?: { message: string; code?: string };\n}\n\n// 对应 app/src/renderer.jsx 的 decide(choice)：once = 允许一次，always = 始终允许所有操作，deny = 拒绝\ntype ApprovalDecision = 'once' | 'always' | 'deny';\ninterface ApprovalRequest { id: string; summary: string; path?: string }\n\n// 对应 app/src/catalog.mjs：A2UI v0.9 组件目录，图表是 Vega-Lite v6 TopLevelSpec\ninterface ChartPayload {\n  spec: Record<string, unknown>;          // $schema: https://vega.github.io/schema/vega-lite/v6.json\n  rows: Record<string, unknown>[];\n}"
+}
