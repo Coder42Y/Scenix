@@ -4,9 +4,13 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadModelBinding, openAgent } from '../src/agent.mjs';
+import { instructions, loadModelBinding, openAgent } from '../src/agent.mjs';
 import { dashboardQuery } from '../src/canvas-store.mjs';
 import { coverageNote, dashboardTree } from '../src/catalog.mjs';
+import { startToolServer } from '../src/mcp-server.mjs';
+import { claudeRuntime } from '../src/runtimes/claude-code.mjs';
+import { codexRuntime } from '../src/runtimes/codex.mjs';
+import { createTools } from '../src/tools.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const script = join(root, 'runtime', 'csv.py');
@@ -32,16 +36,53 @@ async function createCsv(source, directory) {
   };
 }
 
+const cliRuntimes = {
+  'claude-code': () => claudeRuntime({ executable: process.env.SCENIX_CLAUDE_PATH ?? '/opt/homebrew/bin/claude' }),
+  codex: () => codexRuntime({ executable: process.env.SCENIX_CODEX_PATH ?? '/Users/kris/.local/bin/codex' }),
+};
+
+// 经本地 MCP 服务驱动 CLI runtime：工具与 Pi 路径是同一份定义。
+async function runCli(handlers, directory, testCase, result) {
+  const toolset = createTools(handlers);
+  for (const tool of toolset.tools) {
+    const execute = tool.execute;
+    tool.execute = async args => {
+      try {
+        return await execute(args);
+      } catch (failure) {
+        result.toolErrors.push({ tool: tool.name, text: failure.message });
+        throw failure;
+      }
+    };
+  }
+  const server = await startToolServer();
+  const session = server.addSession(toolset);
+  try {
+    const turn = cliRuntimes[process.env.SCENIX_RUNTIME]().execute({
+      prompt: testCase.prompt,
+      cwd: directory,
+      mcp: { url: session.url, token: session.token, headers: session.headers },
+      systemPrompt: instructions,
+      toolNames: toolset.tools.map(tool => tool.name),
+      model: process.env.SCENIX_MODEL,
+      onText: () => {},
+    });
+    result.answer = (await turn.result).text;
+  } catch (failure) {
+    result.error = failure.message;
+  } finally {
+    session.close();
+    await server.close();
+  }
+}
+
 async function runCase(binding, testCase) {
   const directory = await mkdtemp(join(tmpdir(), 'scenix-bench-'));
   const result = { id: testCase.id, queries: [], renders: 0, toolErrors: [], error: null };
   let session;
   try {
     const csv = await createCsv(join(root, 'bench', 'datasets', testCase.dataset), directory);
-    session = await openAgent({
-      cwd: directory,
-      binding,
-      sessionPath: join(directory, 'session.jsonl'),
+    const handlers = {
       csv,
       render: messages => {
         result.renders++;
@@ -58,6 +99,16 @@ async function runCase(binding, testCase) {
         return rows.length;
       },
       sampleEnabled: () => true,
+    };
+    if (process.env.SCENIX_RUNTIME) {
+      await runCli(handlers, directory, testCase, result);
+      return score(result, testCase.expect);
+    }
+    session = await openAgent({
+      cwd: directory,
+      binding,
+      sessionPath: join(directory, 'session.jsonl'),
+      ...handlers,
       onText: () => {},
       onPayload: () => {},
       onResponse: () => {},
@@ -95,7 +146,7 @@ function score(result, expect) {
 const cases = JSON.parse(await readFile(join(root, 'bench', 'cases.json'), 'utf8'));
 const only = process.argv.slice(2);
 const selected = only.length ? cases.filter(testCase => only.includes(testCase.id)) : cases;
-const binding = await loadModelBinding();
+const binding = process.env.SCENIX_RUNTIME ? null : await loadModelBinding();
 const results = [];
 for (const testCase of selected) {
   const outcome = await runCase(binding, testCase);
@@ -104,9 +155,11 @@ for (const testCase of selected) {
   console.log(`${outcome.pass ? 'PASS' : 'FAIL'} ${outcome.id}`, JSON.stringify({ ...summary, queries: queries.map(({ query, rows }) => ({ query, rows })) }));
 }
 // 默认模型的结果放在 results/ 顶层，report.mjs 只读这里；显式指定模型时放进各自的子目录。
-const resultsDir = process.env.SCENIX_MODEL
-  ? join(root, 'bench', 'results', `${process.env.SCENIX_PROVIDER}-${process.env.SCENIX_MODEL}`)
-  : join(root, 'bench', 'results');
+const resultsDir = process.env.SCENIX_RUNTIME
+  ? join(root, 'bench', 'results', `${process.env.SCENIX_RUNTIME}-${process.env.SCENIX_MODEL ?? 'default'}`)
+  : process.env.SCENIX_MODEL
+    ? join(root, 'bench', 'results', `${process.env.SCENIX_PROVIDER}-${process.env.SCENIX_MODEL}`)
+    : join(root, 'bench', 'results');
 const outPath = join(resultsDir, `${new Date().toISOString().replaceAll(':', '-')}.json`);
 await mkdir(resultsDir, { recursive: true });
 await writeFile(outPath, JSON.stringify(results, null, 2));

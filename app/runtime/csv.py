@@ -16,6 +16,12 @@ import duckdb
 MAX_GROUPS = 100
 DEFAULT_TOP = 20
 MAX_FILTER_OPTIONS = 50
+# 汇总方式：中文动词和 SQL 函数。
+AGGREGATIONS = {"sum": ("求和", "sum"), "avg": ("求平均", "avg")}
+# 带格式的数字文本：货币符号和空格，加标准千分位。空值标记不参与判断。
+FORMAT_MARKS = "¥￥$€£\\s "
+FORMATTED_NUMBER = r"[+-]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?"
+NULL_TOKENS = ("", "n/a", "na", "null", "-", "--", "—")
 # 时间粒度：中文名和标签的 strftime 格式。周按 ISO 周一对齐，标签是该周周一的日期。
 GRANULARITIES = {
     "day": ("日", "%Y-%m-%d"),
@@ -86,6 +92,37 @@ def workbook_to_csv(source, destination):
     raise ValueError("Excel 文件里没有可读取的数据。")
 
 
+def clean_numeric_columns(connection):
+    """把「¥1,234.50」这类带格式的数字文本列转成 DOUBLE，返回被转换的列名。
+
+    只有所有非空值都是带货币符号、空格或标准千分位的数字时才整列转换，有一个对不上就不动，
+    避免悄悄丢数据。「1.234,56」这类写法不匹配，保持文本。没有任何值带格式的列（如编号 007）也不动。
+    """
+    tokens = "(" + ", ".join(f"'{token}'" for token in NULL_TOKENS) + ")"
+    cleaned = []
+    for name, kind, *_ in schema(connection):
+        if kind != "VARCHAR":
+            continue
+        column = '"' + name.replace('"', '""') + '"'
+        stripped = rf"regexp_replace(trim({column}), '[{FORMAT_MARKS}]', '', 'g')"
+        filled = f"{column} IS NOT NULL AND lower(trim({column})) NOT IN {tokens}"
+        filled_count, parsed, formatted = connection.execute(f"""
+            SELECT count(*) FILTER (WHERE {filled}),
+                   count(*) FILTER (WHERE {filled} AND regexp_full_match({stripped}, '{FORMATTED_NUMBER}')),
+                   count(*) FILTER (WHERE {filled} AND regexp_matches({column}, '[{FORMAT_MARKS},]'))
+            FROM source
+        """).fetchone()
+        if filled_count == 0 or parsed != filled_count or formatted == 0:
+            continue
+        connection.execute(f"""
+            ALTER TABLE source ALTER COLUMN {column} SET DATA TYPE DOUBLE USING (
+                CASE WHEN {filled} THEN CAST(replace({stripped}, ',', '') AS DOUBLE) END
+            )
+        """)
+        cleaned.append(name)
+    return cleaned
+
+
 def import_csv(database, source, query, selected):
     # A fixed staging filename keeps CSV glob syntax from expanding a user's filename.
     with tempfile.TemporaryDirectory(dir=Path(database).parent) as folder:
@@ -97,9 +134,12 @@ def import_csv(database, source, query, selected):
             shutil.copyfile(source, staging)
         with duckdb.connect(database, config={"autoload_known_extensions": False}) as connection:
             connection.execute("CREATE TABLE source AS SELECT * FROM read_csv(?, header=true)", [str(staging)])
+            cleaned = clean_numeric_columns(connection)
             shape = profile(connection)
             if sheet is not None:
                 shape["sheet"] = sheet
+            if cleaned:
+                shape["cleaned"] = cleaned
             projection = aggregate(connection, query, selected, True) if query is not None else None
             return {"profile": shape, "projection": projection}
 
@@ -129,17 +169,26 @@ def aggregate(connection, query, selected, include_options):
         group = f"date_trunc('{granularity}', {dimension})"
         label = bucket_label(granularity, group)
     metric = query.get("metric")
+    aggregation = query.get("aggregation")
+    if aggregation is not None and aggregation not in AGGREGATIONS:
+        raise ValueError(f"不支持的汇总方式 {aggregation!r}。")
+    if aggregation is not None and metric is None:
+        raise ValueError(f"{AGGREGATIONS[aggregation][0]}需要指定数值列。")
     expression = "count(*)"
     conditions = [f"{dimension} IS NOT NULL"]
     if metric is not None:
         column = identifier(columns, metric)
+        verb, function = AGGREGATIONS[aggregation or "sum"]
         if not columns[metric].startswith((
             "TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT",
             "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT", "UHUGEINT",
             "FLOAT", "DOUBLE", "DECIMAL",
         )):
-            raise ValueError(f"列 {metric!r} 需要是数值才能求和。")
-        expression = f"sum({column})"
+            raise ValueError(
+                f"列 {metric!r} 需要是数值才能{verb}。该列含有无法识别为数字的内容，"
+                "请如实告诉用户这一列无法计算，不要换成其他列或改成计数。"
+            )
+        expression = f"{function}({column})"
         conditions.append(f"{column} IS NOT NULL")
     params = []
     options = []
