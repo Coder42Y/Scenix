@@ -69,13 +69,15 @@ def workbook_to_csv(source, destination):
                 continue
             rows = (row for row in sheet.iter_rows(values_only=True) if any(cell is not None for cell in row))
             header = next(rows, None)
-            if header is None:
+            first = next(rows, None)
+            if header is None or first is None:
                 continue
             width = max(index for index, cell in enumerate(header, 1) if cell is not None)
             names = [str(cell).strip() if cell is not None and str(cell).strip() else f"列{index}"
                      for index, cell in enumerate(header[:width], 1)]
             with open(destination, "w", newline="", encoding="utf-8") as output:
                 output.write(csv_line(names))
+                output.write(csv_line([cell_text(cell) for cell in (list(first) + [None] * width)[:width]]))
                 for row in rows:
                     output.write(csv_line([cell_text(cell) for cell in (list(row) + [None] * width)[:width]]))
             return sheet.title
@@ -128,6 +130,7 @@ def aggregate(connection, query, selected, include_options):
         label = bucket_label(granularity, group)
     metric = query.get("metric")
     expression = "count(*)"
+    conditions = [f"{dimension} IS NOT NULL"]
     if metric is not None:
         column = identifier(columns, metric)
         if not columns[metric].startswith((
@@ -137,7 +140,7 @@ def aggregate(connection, query, selected, include_options):
         )):
             raise ValueError(f"列 {metric!r} 需要是数值才能求和。")
         expression = f"sum({column})"
-    conditions = [f"{dimension} IS NOT NULL"]
+        conditions.append(f"{column} IS NOT NULL")
     params = []
     options = []
     if "filterColumn" in query:
@@ -158,7 +161,13 @@ def aggregate(connection, query, selected, include_options):
             params.append(selected)
     where = " AND ".join(conditions)
     by_value = query.get("sort") == "value"
-    limit = query.get("limit") or (DEFAULT_TOP if by_value else MAX_GROUPS)
+    raw_limit = query.get("limit")
+    if raw_limit is None:
+        limit = DEFAULT_TOP if by_value else MAX_GROUPS
+    else:
+        limit = int(raw_limit)
+        if limit < 1:
+            raise ValueError("显示个数至少为 1。")
     order = "value DESC, label" if by_value else group
     total = connection.execute(f"""
         SELECT count(*) FROM (SELECT 1 FROM source WHERE {where} GROUP BY {group})

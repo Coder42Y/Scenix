@@ -104,6 +104,14 @@ test('an Excel workbook imports its first sheet as typed columns', async t => {
     query: { dimension: '日期', metric: '金额', granularity: 'month' },
   });
   assert.deepEqual(monthly.rows, [{ label: '2024-01', value: 350.5 }, { label: '2024-02', value: 80 }]);
+
+  // 华南的金额全为空，不计入 total，也不占 limit 配额。
+  const byRegion = await runCsv({
+    operation: 'aggregate', database, selected: null, includeOptions: false,
+    query: { dimension: '地区', metric: '金额', limit: 2 },
+  });
+  assert.equal(byRegion.total, 2);
+  assert.deepEqual(byRegion.rows, [{ label: '华东', value: 180 }, { label: '华北', value: 250.5 }]);
 });
 
 test('granularity only applies to date columns', async t => {

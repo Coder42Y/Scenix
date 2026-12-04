@@ -264,7 +264,7 @@ function Workspace({ workspaceId }) {
             <div className="conversation">
               {turns.length === 0 && (
                 <section className="empty">
-                  <h2>{dataset ? '想从这份 CSV 了解什么？' : '分析工作台'}</h2>
+                  <h2>{dataset ? '想从这份数据了解什么？' : '分析工作台'}</h2>
                   <p>{dataset ? '试试按日期统计数值，或对比不同类别。' : '拖入 CSV 或 Excel 开始分析，也可以直接输入问题。'}</p>
                 </section>
               )}
