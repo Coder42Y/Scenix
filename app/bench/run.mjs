@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadModelBinding, openAgent } from '../src/agent.mjs';
 import { dashboardQuery } from '../src/canvas-store.mjs';
-import { dashboardTree } from '../src/catalog.mjs';
+import { coverageNote, dashboardTree } from '../src/catalog.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const script = join(root, 'runtime', 'csv.py');
@@ -46,9 +46,12 @@ async function runCase(binding, testCase) {
       render: () => { result.renders++; },
       dashboard: async input => {
         const query = dashboardQuery.parse(input);
-        const { rows, options } = await csv.aggregate(query, null, true);
+        const { rows, options, total } = await csv.aggregate(query, null, true);
         // 存下真实产出的组件树和数据，报告里按 App 同一份 spec 重绘图表。
-        result.queries.push({ query, rows: rows.length, options, data: rows, tree: dashboardTree(query, options, query.title) });
+        result.queries.push({
+          query, rows: rows.length, total, options, data: rows, note: coverageNote(query, rows.length, total),
+          tree: dashboardTree(query, options, query.title),
+        });
         return rows.length;
       },
       sampleEnabled: () => true,
@@ -64,6 +67,7 @@ async function runCase(binding, testCase) {
     }
     const last = session.messages.at(-1);
     if (last?.role === 'assistant' && last.stopReason === 'error') result.error = last.errorMessage;
+    result.answer = last?.role === 'assistant' ? last.content?.filter(part => part.type === 'text').map(part => part.text).join('') : undefined;
   } catch (error) {
     result.error = error.message;
   } finally {

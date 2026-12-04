@@ -12,6 +12,10 @@ from pathlib import Path
 
 import duckdb
 
+MAX_GROUPS = 100
+DEFAULT_TOP = 20
+MAX_FILTER_OPTIONS = 50
+
 
 def schema(connection):
     return connection.execute("DESCRIBE source").fetchall()
@@ -61,28 +65,38 @@ def aggregate(connection, query, selected, include_options):
     params = []
     options = []
     if "filterColumn" in query:
+        if query["filterColumn"] == query["dimension"]:
+            raise ValueError("筛选列不能和分组列相同，请换一列或不加筛选。")
         filter_column = identifier(columns, query["filterColumn"])
         if include_options:
             options = [item[0] for item in connection.execute(f"""
                 SELECT DISTINCT CAST({filter_column} AS VARCHAR) AS label FROM source
-                WHERE {filter_column} IS NOT NULL ORDER BY label LIMIT 50
+                WHERE {filter_column} IS NOT NULL ORDER BY label LIMIT {MAX_FILTER_OPTIONS + 1}
             """).fetchall()]
+            if len(options) > MAX_FILTER_OPTIONS:
+                raise ValueError(f"筛选列 {query['filterColumn']!r} 的取值超过 {MAX_FILTER_OPTIONS} 个，请换一列或不加筛选。")
             if selected not in options:
                 selected = None
         if selected is not None:
             conditions.append(f"CAST({filter_column} AS VARCHAR) = ?")
             params.append(selected)
     where = " AND ".join(conditions)
+    by_value = query.get("sort") == "value"
+    limit = query.get("limit") or (DEFAULT_TOP if by_value else MAX_GROUPS)
+    order = "value DESC, label" if by_value else dimension
+    total = connection.execute(f"""
+        SELECT count(*) FROM (SELECT 1 FROM source WHERE {where} GROUP BY {dimension})
+    """, params).fetchone()[0]
     values = connection.execute(f"""
         SELECT CAST({dimension} AS VARCHAR) AS label, {expression} AS value
         FROM source WHERE {where}
-        GROUP BY {dimension} ORDER BY {dimension} LIMIT 100
+        GROUP BY {dimension} ORDER BY {order} LIMIT {min(limit, MAX_GROUPS)}
     """, params).fetchall()
     rows = []
     for label, value in values:
         if value is not None and math.isfinite(value):
             rows.append({"label": label, "value": float(value)})
-    return {"rows": rows, "options": options, "selection": selected}
+    return {"rows": rows, "options": options, "selection": selected, "total": total}
 
 
 def main():

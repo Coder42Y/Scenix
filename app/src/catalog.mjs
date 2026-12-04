@@ -29,18 +29,26 @@ export function makeCatalog(chart, filter) {
   return basicCatalog.derive({ catalogId, components: [...basicComponents, chart, filter] });
 }
 
-export function dashboardRows(rows, selection) {
+export function dashboardRows(rows, selection, note) {
   return {
     version,
-    updateDataModel: { surfaceId: dashboardId, path: '/', value: { rows, selection } },
+    updateDataModel: { surfaceId: dashboardId, path: '/', value: { rows, selection, note } },
   };
 }
 
+// 分组被截断时提示读者，避免把前 N 个误读成全部。
+export function coverageNote(query, shown, total) {
+  if (total <= shown) return '';
+  const order = query.sort === 'value' ? '按数值从高到低' : '按名称排序';
+  return `${order}，仅显示前 ${shown} 个分组，共 ${total} 个。`;
+}
+
 export function dashboardTree(query, options, title) {
-  const children = ['title', 'chart'];
+  const children = ['title', 'chart', 'note'];
   const components = [
     { id: 'root', component: 'Column', children },
     { id: 'title', component: 'Text', text: title, variant: 'h3' },
+    { id: 'note', component: 'Text', text: { path: '/note' }, variant: 'caption' },
     {
       id: 'chart',
       component: 'Chart',

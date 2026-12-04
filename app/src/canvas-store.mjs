@@ -10,6 +10,11 @@ export const dashboardQuery = z.object({
   dimension: z.string().min(1),
   metric: z.string().min(1).optional(),
   filterColumn: z.string().min(1).optional(),
+  sort: z.enum(['label', 'value']).optional(),
+  limit: z.number().int().min(1).max(100).optional(),
+}).refine(query => query.filterColumn !== query.dimension, {
+  message: '筛选列不能和分组列相同，请换一列或不加筛选。',
+  path: ['filterColumn'],
 });
 const documentSchema = z.object({
   format: z.literal(1),
@@ -22,6 +27,7 @@ const documentSchema = z.object({
   dataModel: z.object({
     rows: z.array(z.object({ label: z.string(), value: z.number().finite() })),
     selection: z.string().nullable(),
+    note: z.string().optional(),
   }),
   options: z.array(z.string()),
 });
