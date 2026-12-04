@@ -1,0 +1,215 @@
+<!-- design-taste prototype
+direction: soft-utility
+base: shadcn-ui
+catalog: lucide, geist, jetbrains-mono
+dials: variance=5 motion=4 density=3
+-->
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scenix 首屏 · C 分步向导</title>
+<style>
+@font-face { font-family: "Geist"; font-weight: 400; src: url({{font:geist-sans-latin-400-normal}}) format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 500; src: url({{font:geist-sans-latin-500-normal}}) format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; src: url({{font:jetbrains-mono-latin-400-normal}}) format("woff2"); }
+:root {
+  --bg: oklch(0.968 0.012 130);
+  --surface: oklch(0.992 0.005 130);
+  --tint: oklch(0.94 0.02 150);
+  --border: oklch(0.88 0.015 140);
+  --text: oklch(0.25 0.02 160);
+  --text-muted: oklch(0.5 0.02 160);
+  --accent: oklch(0.52 0.09 165);
+  --accent-fg: oklch(0.985 0.01 165);
+  --accent-soft: color-mix(in oklch, var(--accent) 12%, transparent);
+  --warn: oklch(0.6 0.13 75);
+  --font: "Geist", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: var(--bg); color: var(--text); font: 15px/1.75 var(--font); }
+.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.card { width: min(100% - 32px, 560px); padding: 32px; margin: 24px 0; background: var(--surface); border-radius: 20px; border: 1px solid var(--border); box-shadow: 0 12px 40px -24px color-mix(in oklch, var(--text) 40%, transparent); }
+.progress { display: flex; align-items: center; gap: 8px; margin-bottom: 32px; color: var(--text-muted); font-size: 13px; }
+.progress i { height: 4px; flex: 1; max-width: 48px; border-radius: 2px; background: var(--border); }
+.progress i.on { background: var(--accent); }
+h1 { margin: 0 0 4px; font-size: 28px; line-height: 1.25; font-weight: 500; letter-spacing: -0.02em; }
+.lead { margin: 0 0 24px; color: var(--text-muted); }
+.step[hidden] { display: none; }
+.tiles { display: grid; gap: 10px; }
+.tile { position: relative; display: grid; grid-template-columns: 44px 1fr auto; gap: 14px; align-items: center; min-height: 72px; padding: 14px 16px; border: 1.5px solid var(--border); border-radius: 14px; background: var(--surface); cursor: pointer; }
+.tile:hover { border-color: color-mix(in oklch, var(--accent) 45%, var(--border)); }
+.tile input { position: absolute; opacity: 0; inset: 0; }
+.tile:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.tile:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tile:has(input:disabled) { opacity: .55; cursor: not-allowed; border-style: dashed; }
+.badge { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--tint); color: var(--accent); font-weight: 500; }
+.tile b { display: block; font-weight: 500; }
+.tile small { display: block; color: var(--text-muted); font-size: 13px; line-height: 1.5; }
+.tile small.mono { font-family: var(--mono); font-size: 12px; }
+.mark { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--border); display: grid; place-items: center; color: transparent; }
+.tile:has(input:checked) .mark { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.mark .i { width: 14px; height: 14px; stroke-width: 3; }
+.actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 28px; }
+.btn { height: 44px; padding: 0 22px; border-radius: 12px; border: 1.5px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+.btn:hover { background: var(--accent-soft); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.btn.primary:hover { background: color-mix(in oklch, var(--accent) 88%, var(--text)); }
+.btn.ghost { border-color: transparent; background: none; color: var(--text-muted); }
+.btn.wide { width: 100%; justify-content: center; height: 52px; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.or { display: flex; align-items: center; gap: 12px; margin: 20px 0; color: var(--text-muted); font-size: 13px; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+details { border: 1.5px solid var(--border); border-radius: 14px; margin-top: 10px; }
+summary { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; cursor: pointer; list-style: none; font-weight: 500; }
+summary::-webkit-details-marker { display: none; }
+details[open] summary { border-bottom: 1px solid var(--border); }
+details .in { padding: 14px 16px 16px; }
+input[type="search"], input[type="text"], input[type="password"], select { width: 100%; height: 44px; padding: 0 14px; border: 1.5px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); font: inherit; }
+label.field { display: block; margin-top: 12px; font-size: 13px; color: var(--text-muted); }
+label.field input, label.field select { margin-top: 4px; }
+.list { margin: 8px 0 0; display: grid; gap: 4px; max-height: 192px; overflow: auto; }
+.list button { display: flex; justify-content: space-between; padding: 10px 12px; border: 0; border-radius: 10px; background: none; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.list button:hover { background: var(--accent-soft); }
+.list small { color: var(--text-muted); }
+.picker { padding: 16px; margin-bottom: 10px; border: 1.5px solid var(--border); border-radius: 14px; display: grid; gap: 12px; }
+.picker h3 { margin: 0; font-size: 15px; font-weight: 500; display: flex; gap: 10px; align-items: baseline; }
+.picker h3 small { font: 12px/1 var(--mono); color: var(--text-muted); }
+.pfield { display: grid; gap: 6px; font-size: 13px; color: var(--text-muted); }
+.pfield select { color: var(--text); }
+.pwhy { margin: 0; font-size: 13px; color: var(--text-muted); }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; border-radius: 12px; background: var(--tint); }
+.seg label { position: relative; }
+.seg input { position: absolute; opacity: 0; inset: 0; }
+.seg span { display: block; padding: 8px 4px; border-radius: 9px; text-align: center; cursor: pointer; }
+.seg input:checked + span { background: var(--surface); box-shadow: 0 1px 2px color-mix(in oklch, var(--text) 18%, transparent); font-weight: 500; }
+.seg input:focus-visible + span { outline: 2px solid var(--accent); }
+.seg input:disabled + span { color: var(--text-muted); opacity: .5; text-decoration: line-through; cursor: not-allowed; }
+.note { margin: 14px 0 0; padding: 12px 14px; border-radius: 12px; background: color-mix(in oklch, var(--warn) 12%, var(--surface)); font-size: 13px; line-height: 1.6; }
+.note[hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) { .tile, .btn, .mark { transition: background 160ms cubic-bezier(.2,0,0,1), border-color 160ms cubic-bezier(.2,0,0,1); } .step:not([hidden]) { animation: in 220ms cubic-bezier(.2,0,0,1); } @keyframes in { from { opacity: 0; transform: translateX(8px); } } }
+@media (max-width: 480px) { .card { padding: 20px; } h1 { font-size: 24px; } }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="progress" aria-label="进度"><i class="on"></i><i></i><i></i><i></i><span id="where">1 / 3</span></div>
+
+  <div class="step" id="s1">
+    <h1>选一个 Runtime</h1>
+    <p class="lead">Scenix 靠它跑分析。本机已有的可以直接用，可多选。</p>
+    <div class="tiles">
+      <label class="tile"><input type="checkbox" name="rt" value="claude-code" checked><span class="badge">{{icon:terminal}}</span><span><b>Claude Code</b><small class="mono">2.1.312 · 本机已安装</small></span><span class="mark">{{icon:check}}</span></label>
+      <label class="tile"><input type="checkbox" name="rt" value="codex"><span class="badge">{{icon:terminal}}</span><span><b>Codex</b><small class="mono">0.173.0 · 本机已安装</small></span><span class="mark">{{icon:check}}</span></label>
+      <label class="tile"><input type="checkbox" name="rt" value="agy"><span class="badge">{{icon:terminal}}</span><span><b>AGY</b><small class="mono">1.5.24 · 本机已安装</small></span><span class="mark">{{icon:check}}</span></label>
+      <label class="tile"><input type="checkbox" name="rt" value="pi"><span class="badge">{{icon:terminal}}</span><span><b>Pi</b><small class="mono">1.7.0 · 本机已安装</small></span><span class="mark">{{icon:check}}</span></label>
+      <label class="tile"><input type="checkbox" name="rt" value="builtin" id="builtin"><span class="badge">{{icon:plug}}</span><span><b>Scenix 内置</b><small>不依赖本机工具，需要登录或填 API key</small></span><span class="mark">{{icon:check}}</span></label>
+    </div>
+  </div>
+
+  <div class="step" id="s2" hidden>
+    <h1>登录模型账号</h1>
+    <p class="lead">登录信息只存进 macOS 钥匙串。</p>
+    <button class="btn primary wide">{{icon:log-in}} 用 ChatGPT 账号登录</button>
+    <p class="or">也可以</p>
+    <details>
+      <summary>其他订阅 <span>{{icon:chevron-down}}</span></summary>
+      <div class="in list">
+        <button>GitHub Copilot <small>登录</small></button>
+        <button>Kimi Code <small>登录</small></button>
+        <button>xAI（Grok） <small>登录</small></button>
+        <button>OpenRouter <small>登录</small></button>
+      </div>
+    </details>
+    <details>
+      <summary>API key <span>{{icon:chevron-down}}</span></summary>
+      <div class="in">
+        <input type="search" placeholder="搜索厂商，例如 DeepSeek" aria-label="搜索厂商">
+        <div class="list">
+          <button>DeepSeek <small>2 个模型</small></button>
+          <button>OpenAI <small>47 个模型</small></button>
+          <button>Anthropic <small>18 个模型</small></button>
+          <button>Google Gemini <small>26 个模型</small></button>
+          <button>Mistral <small>34 个模型</small></button>
+        </div>
+        <label class="field">API key<input type="password" placeholder="sk-…" autocomplete="off"></label>
+        <p style="margin:12px 0 0"><button class="btn">测试连接</button></p>
+      </div>
+    </details>
+    <details>
+      <summary>自定义服务 <span>{{icon:chevron-down}}</span></summary>
+      <div class="in">
+        <label class="field" style="margin-top:0">服务地址<input type="text" placeholder="http://localhost:11434/v1"></label>
+        <label class="field">接口协议<select><option>OpenAI 兼容</option><option>OpenAI Responses</option><option>Anthropic</option></select></label>
+        <label class="field">模型名称<input type="text" placeholder="qwen3-coder"></label>
+        <label class="field">API key（本地服务可留空）<input type="password" autocomplete="off"></label>
+        <p style="margin:12px 0 0"><button class="btn">测试连接</button></p>
+      </div>
+    </details>
+  </div>
+
+  <div class="step" id="s3" hidden>
+    <h1>模型和思考强度</h1>
+    <p class="lead">每个 Runtime 分开设置，聊天时也能随时改。</p>
+    <div id="pickers"></div>
+  </div>
+
+  <div class="step" id="s4" hidden>
+    <h1>读取项目以外的文件</h1>
+    <p class="lead">Runtime 自带读文件的工具，这里决定它能不能读项目目录以外的文件。</p>
+    <div class="tiles">
+      <label class="tile"><input type="radio" name="access" value="ask" checked><span class="badge">{{icon:message-circle-question}}</span><span><b>询问</b><small>读之前先问我</small></span><span class="mark">{{icon:check}}</span></label>
+      <label class="tile"><input type="radio" name="access" value="allow"><span class="badge">{{icon:lock-open}}</span><span><b>默认同意</b><small>直接读，不再问</small></span><span class="mark">{{icon:check}}</span></label>
+      <label class="tile"><input type="radio" name="access" value="deny"><span class="badge">{{icon:lock}}</span><span><b>拒绝</b><small>只用 Scenix 的数据工具</small></span><span class="mark">{{icon:check}}</span></label>
+    </div>
+    <p class="note" id="codex-note" hidden>Codex 只支持「默认同意」。选了 Codex，它就按这一档运行，其他 Runtime 照你的选择。</p>
+  </div>
+
+  <div class="actions">
+    <button class="btn ghost" id="back" hidden>上一步</button>
+    <button class="btn primary" id="next" style="margin-left:auto">下一步</button>
+  </div>
+</div>
+<script>
+{{include:shared.js}}
+const steps = ['s1', 's2', 's3', 's4'];
+let at = 0;
+const box = name => [...document.querySelectorAll(`input[name=${name}]`)];
+const wants = () => box('rt').filter(i => i.checked).map(i => i.value);
+const order = () => wants().includes('builtin') ? steps : ['s1', 's3', 's4'];
+function drawPickers() {
+  const holder = document.getElementById('pickers');
+  holder.replaceChildren();
+  wants().forEach(id => {
+    const wrap = document.createElement('div');
+    wrap.innerHTML = pickerHTML(id);
+    const picker = wrap.firstElementChild;
+    picker.insertAdjacentHTML('afterbegin', `<h3>${RUNTIMES[id].name}${RUNTIMES[id].version ? `<small>${RUNTIMES[id].version}</small>` : ''}</h3>`);
+    holder.append(picker);
+    bindPicker(picker);
+  });
+}
+function show() {
+  const path = order();
+  const current = path[at];
+  steps.forEach(id => document.getElementById(id).hidden = id !== current);
+  if (current === 's3') drawPickers();
+  document.querySelectorAll('.progress i').forEach((bar, index) => { bar.hidden = index >= path.length; bar.classList.toggle('on', index <= at); });
+  document.getElementById('where').textContent = `${at + 1} / ${path.length}`;
+  document.getElementById('back').hidden = at === 0;
+  const last = at === path.length - 1;
+  document.getElementById('next').textContent = last ? '完成设置' : '下一步';
+  document.getElementById('next').disabled = wants().length === 0;
+  document.getElementById('codex-note').hidden = !wants().includes('codex');
+}
+box('rt').forEach(i => i.addEventListener('change', () => { at = 0; show(); }));
+document.getElementById('next').addEventListener('click', () => { if (at < order().length - 1) { at++; show(); } });
+document.getElementById('back').addEventListener('click', () => { at--; show(); });
+show();
+</script>
+</body>
+</html>

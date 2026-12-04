@@ -1,0 +1,230 @@
+<!-- design-taste prototype
+direction: quiet-precision
+base: electron-shadcn
+catalog: geist, jetbrains-mono
+dials: variance=3 motion=2 density=6
+-->
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scenix 首屏 · A 清单式</title>
+<style>
+@font-face { font-family: "Geist"; font-weight: 400; src: url({{font:geist-sans-latin-400-normal}}) format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 500; src: url({{font:geist-sans-latin-500-normal}}) format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; src: url({{font:jetbrains-mono-latin-400-normal}}) format("woff2"); }
+:root {
+  --bg: oklch(0.985 0.004 150);
+  --surface: oklch(0.995 0.003 150);
+  --border: oklch(0.9 0.006 150);
+  --border-strong: oklch(0.8 0.01 150);
+  --text: oklch(0.24 0.012 160);
+  --text-muted: oklch(0.5 0.014 160);
+  --accent: oklch(0.5 0.09 165);
+  --accent-fg: oklch(0.985 0.01 165);
+  --accent-soft: color-mix(in oklch, var(--accent) 10%, transparent);
+  --ok: oklch(0.52 0.12 155);
+  --warn: oklch(0.62 0.13 75);
+  --danger: oklch(0.52 0.17 28);
+  --font: "Geist", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif;
+  --mono: "JetBrains Mono", "SF Mono", ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.75 var(--font); }
+.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.window { max-width: 960px; min-height: 100dvh; margin: 0 auto; display: flex; flex-direction: column; border-inline: 1px solid var(--border); background: var(--bg); }
+.titlebar { height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 16px; border-bottom: 1px solid var(--border); color: var(--text-muted); font-size: 12px; }
+.titlebar b { font-weight: 500; color: var(--text); margin-left: 64px; }
+main { flex: 1; width: min(100% - 48px, 640px); margin: 0 auto; padding: 48px 0 32px; }
+h1 { margin: 0 0 4px; font-size: 25px; line-height: 1.2; font-weight: 500; letter-spacing: -0.02em; }
+.lead { margin: 0 0 40px; color: var(--text-muted); }
+section { display: grid; grid-template-columns: 40px 1fr; padding: 24px 0; border-top: 1px solid var(--border); }
+[hidden] { display: none !important; }
+.no { font: 12px/1.9 var(--mono); color: var(--text-muted); }
+h2 { margin: 0; font-size: 14px; font-weight: 500; line-height: 1.75; }
+.hint { margin: 0 0 12px; color: var(--text-muted); font-size: 13px; }
+.rows { border-top: 1px solid var(--border); }
+.row { display: grid; grid-template-columns: 20px 1fr auto; gap: 12px; align-items: center; min-height: 52px; padding: 8px 0; border-bottom: 1px solid var(--border); cursor: pointer; }
+.row:hover { background: var(--accent-soft); }
+.row:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.row input { appearance: none; width: 16px; height: 16px; margin: 0; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--surface); display: grid; place-items: center; }
+.row input:checked { background: var(--accent); border-color: var(--accent); }
+.row input:checked::after { content: ""; width: 8px; height: 4px; border: 2px solid var(--accent-fg); border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
+.name { font-weight: 500; }
+.meta { display: block; font: 12px/1.6 var(--mono); color: var(--text-muted); overflow-wrap: anywhere; }
+.tag { font-size: 12px; padding: 0 8px; border-radius: 4px; border: 1px solid var(--border); color: var(--text-muted); white-space: nowrap; }
+.tag.ok { color: var(--ok); border-color: color-mix(in oklch, var(--ok) 35%, var(--border)); }
+.tag.off { color: var(--warn); border-color: color-mix(in oklch, var(--warn) 40%, var(--border)); }
+.connect { margin-top: 16px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.connect[hidden] { display: none; }
+.tabs { display: flex; gap: 4px; padding: 8px 8px 0; border-bottom: 1px solid var(--border); }
+.tabs button { border: 0; background: none; padding: 8px 12px; color: var(--text-muted); font: inherit; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; }
+.tabs button[aria-selected="true"] { color: var(--text); border-color: var(--accent); }
+.pane { padding: 12px 16px 16px; }
+.pane[hidden] { display: none; }
+.item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.item:last-child { border-bottom: 0; }
+.item small { color: var(--text-muted); }
+input[type="search"], input[type="text"], input[type="password"] { width: 100%; height: 36px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; }
+input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+label.field { display: block; margin-top: 12px; font-size: 13px; color: var(--text-muted); }
+label.field input, label.field select { margin-top: 4px; }
+select { width: 100%; height: 36px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); font: inherit; color: var(--text); }
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+.btn:hover { background: var(--accent-soft); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 500; }
+.btn.primary:hover { background: color-mix(in oklch, var(--accent) 88%, black); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.seg { display: inline-grid; grid-auto-flow: column; border: 1px solid var(--border-strong); border-radius: 6px; overflow: hidden; background: var(--surface); }
+.seg label { position: relative; }
+.seg input { position: absolute; opacity: 0; inset: 0; }
+.seg span { display: block; padding: 4px 16px; cursor: pointer; border-right: 1px solid var(--border); }
+.seg label:last-child span { border-right: 0; }
+.seg input:checked + span { background: var(--accent); color: var(--accent-fg); }
+.seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
+.seg input:disabled + span { color: var(--text-muted); background: repeating-linear-gradient(135deg, transparent 0 6px, var(--border) 6px 7px); cursor: not-allowed; }
+.note { margin: 12px 0 0; padding-left: 12px; border-left: 2px solid var(--warn); color: var(--text-muted); font-size: 13px; }
+.note[hidden] { display: none; }
+footer { position: sticky; bottom: 0; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 24px; border-top: 1px solid var(--border); background: var(--bg); }
+footer span { color: var(--text-muted); font-size: 13px; }
+.picker { padding: 12px 0; border-bottom: 1px solid var(--border); display: grid; grid-template-columns: 1fr; gap: 8px; }
+.picker:first-child { padding-top: 0; }
+.picker h3 { margin: 0; font-size: 13px; font-weight: 500; display: flex; gap: 8px; align-items: baseline; }
+.picker h3 small { font: 12px/1 var(--mono); color: var(--text-muted); }
+.pfield { display: grid; gap: 4px; color: var(--text-muted); font-size: 13px; }
+.pfield select { color: var(--text); }
+.pwhy { margin: 0; color: var(--text-muted); font-size: 12px; }
+.seg span[title] { cursor: pointer; }
+@media (max-width: 560px) { section { grid-template-columns: 1fr; } .no { display: none; } .titlebar b { margin-left: 8px; } }
+@media (prefers-reduced-motion: no-preference) { .btn, .row { transition: background 120ms ease-out; } }
+</style>
+</head>
+<body>
+<div class="window">
+  <div class="titlebar"><b>Scenix</b><span>首次启动</span></div>
+  <main>
+    <h1>选择 Runtime</h1>
+    <p class="lead">Scenix 用你选的 Runtime 来分析数据。可多选，对话里随时切换。</p>
+
+    <section>
+      <div class="no">01</div>
+      <div>
+        <h2>本机检测到的 Runtime</h2>
+        <p class="hint">在你的 Mac 上找到 4 个命令行工具，使用你已有的登录和模型配置，Scenix 不会读取它们的令牌。</p>
+        <div class="rows" id="rows">
+          <label class="row"><input type="checkbox" data-rt="claude-code" checked><span><span class="name">Claude Code</span><span class="meta">2.1.312 · /opt/homebrew/bin/claude</span></span><span class="tag ok">已检测</span></label>
+          <label class="row"><input type="checkbox" data-rt="codex"><span><span class="name">Codex</span><span class="meta">0.173.0 · /Users/kris/.local/bin/codex</span></span><span class="tag ok">已检测</span></label>
+          <label class="row"><input type="checkbox" data-rt="agy"><span><span class="name">AGY</span><span class="meta">1.5.24 · /Users/kris/.local/bin/agy</span></span><span class="tag ok">已检测</span></label>
+          <label class="row"><input type="checkbox" data-rt="pi"><span><span class="name">Pi</span><span class="meta">1.7.0 · /opt/homebrew/bin/pi</span></span><span class="tag ok">已检测</span></label>
+          <label class="row"><input type="checkbox" id="builtin" data-rt="builtin"><span><span class="name">Scenix 内置</span><span class="meta">不依赖本机工具，需要连接一个模型账号</span></span><span class="tag off" id="builtin-tag">未连接</span></label>
+        </div>
+      </div>
+    </section>
+
+    <section id="connect-section" hidden>
+      <div class="no">02</div>
+      <div>
+        <h2>连接模型账号</h2>
+        <p class="hint">凭据只保存在 macOS 钥匙串里。</p>
+        <div class="connect">
+          <div class="tabs" role="tablist">
+            <button role="tab" aria-selected="true" data-pane="sub">订阅登录</button>
+            <button role="tab" aria-selected="false" data-pane="key">API key</button>
+            <button role="tab" aria-selected="false" data-pane="custom">自定义</button>
+          </div>
+          <div class="pane" id="sub">
+            <div class="item"><span>ChatGPT Plus / Pro</span><button class="btn">登录</button></div>
+            <div class="item"><span>GitHub Copilot</span><button class="btn">登录</button></div>
+            <div class="item"><span>Kimi Code</span><button class="btn">登录</button></div>
+            <div class="item"><span>xAI（Grok）</span><button class="btn">登录</button></div>
+            <div class="item"><span>OpenRouter</span><button class="btn">登录</button></div>
+          </div>
+          <div class="pane" id="key" hidden>
+            <input type="search" placeholder="搜索厂商，例如 DeepSeek" aria-label="搜索厂商">
+            <div class="item"><span>DeepSeek</span><small class="meta">2 个模型</small></div>
+            <div class="item"><span>OpenAI</span><small class="meta">47 个模型</small></div>
+            <div class="item"><span>Anthropic</span><small class="meta">18 个模型</small></div>
+            <div class="item"><span>Google Gemini</span><small class="meta">26 个模型</small></div>
+            <div class="item"><span>Mistral</span><small class="meta">34 个模型</small></div>
+            <label class="field">API key<input type="password" placeholder="sk-…" autocomplete="off"></label>
+            <p style="margin:12px 0 0"><button class="btn">测试连接</button></p>
+          </div>
+          <div class="pane" id="custom" hidden>
+            <label class="field" style="margin-top:0">服务地址<input type="text" placeholder="https://llm.example.com/v1"></label>
+            <label class="field">接口协议<select><option>OpenAI 兼容</option><option>OpenAI Responses</option><option>Anthropic</option></select></label>
+            <label class="field">模型名称<input type="text" placeholder="qwen3-coder"></label>
+            <label class="field">API key（本地服务可留空）<input type="password" autocomplete="off"></label>
+            <p style="margin:12px 0 0"><button class="btn">测试连接</button></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="model-section">
+      <div class="no">02</div>
+      <div>
+        <h2>模型与思考强度</h2>
+        <p class="hint">每个 Runtime 单独设置，对话时也能在输入框旁随时切换。</p>
+        <div id="pickers"></div>
+      </div>
+    </section>
+
+    <section>
+      <div class="no">03</div>
+      <div>
+        <h2>读取项目以外的文件</h2>
+        <p class="hint" id="access-hint">读取项目以外的文件前先问我。</p>
+        <div class="seg" role="radiogroup" aria-label="磁盘访问">
+          <label><input type="radio" name="access" value="ask" checked><span>询问</span></label>
+          <label><input type="radio" name="access" value="allow"><span>默认同意</span></label>
+          <label><input type="radio" name="access" value="deny"><span>拒绝</span></label>
+        </div>
+        <p class="note" id="access-note" hidden>Codex 只能使用「默认同意」，其余两档对它无法生效。选了 Codex 时，它会按「默认同意」运行。</p>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <span id="count">已选 1 个 Runtime</span>
+    <button class="btn primary" id="go">开始使用</button>
+  </footer>
+</div>
+<script>
+{{include:shared.js}}
+const rows = [...document.querySelectorAll('#rows input')];
+const hints = { ask: '读取项目以外的文件前先问我。', allow: '允许读取，不再询问。', deny: '只能使用 Scenix 的数据工具，不读任何其他文件。' };
+const policy = () => document.querySelector('input[name=access]:checked').value;
+function drawPickers(chosen) {
+  const box = document.getElementById('pickers');
+  const keep = new Set([...box.children].map(el => el.dataset.rt));
+  [...box.children].forEach(el => { if (!chosen.includes(el.dataset.rt)) el.remove(); });
+  chosen.filter(id => !keep.has(id)).forEach(id => {
+    const wrap = document.createElement('div');
+    wrap.innerHTML = pickerHTML(id);
+    const picker = wrap.firstElementChild;
+    picker.insertAdjacentHTML('afterbegin', `<h3>${RUNTIMES[id].name}${RUNTIMES[id].version ? `<small>${RUNTIMES[id].version}</small>` : ''}</h3>`);
+    box.append(picker);
+    bindPicker(picker);
+  });
+}
+function sync() {
+  const chosen = rows.filter(r => r.checked).map(r => r.dataset.rt);
+  document.getElementById('count').textContent = `已选 ${chosen.length} 个 Runtime`;
+  document.getElementById('connect-section').hidden = !chosen.includes('builtin');
+  document.getElementById('model-section').hidden = chosen.length === 0;
+  [...document.querySelectorAll('main section:not([hidden]) > .no')].forEach((el, i) => { el.textContent = String(i + 1).padStart(2, '0'); });
+  drawPickers(chosen);
+  document.getElementById('go').disabled = chosen.length === 0;
+  document.getElementById('access-note').hidden = !chosen.includes('codex');
+  document.getElementById('access-hint').textContent = hints[policy()];
+}
+rows.forEach(r => r.addEventListener('change', sync));
+document.querySelectorAll('input[name=access]').forEach(r => r.addEventListener('change', sync));
+document.querySelectorAll('.tabs button').forEach(tab => tab.addEventListener('click', () => {
+  document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b === tab));
+  document.querySelectorAll('.pane').forEach(p => p.hidden = p.id !== tab.dataset.pane);
+}));
+sync();
+</script>
+</body>
+</html>
