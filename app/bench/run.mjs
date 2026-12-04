@@ -43,7 +43,10 @@ async function runCase(binding, testCase) {
       binding,
       sessionPath: join(directory, 'session.jsonl'),
       csv,
-      render: () => { result.renders++; },
+      render: messages => {
+        result.renders++;
+        (result.rendered ??= []).push(messages);
+      },
       dashboard: async input => {
         const query = dashboardQuery.parse(input);
         const { rows, options, total } = await csv.aggregate(query, null, true);
@@ -100,7 +103,11 @@ for (const testCase of selected) {
   const { queries, ...summary } = outcome;
   console.log(`${outcome.pass ? 'PASS' : 'FAIL'} ${outcome.id}`, JSON.stringify({ ...summary, queries: queries.map(({ query, rows }) => ({ query, rows })) }));
 }
-const outPath = join(root, 'bench', 'results', `${new Date().toISOString().replaceAll(':', '-')}.json`);
-await mkdir(join(root, 'bench', 'results'), { recursive: true });
+// 默认模型的结果放在 results/ 顶层，report.mjs 只读这里；显式指定模型时放进各自的子目录。
+const resultsDir = process.env.SCENIX_MODEL
+  ? join(root, 'bench', 'results', `${process.env.SCENIX_PROVIDER}-${process.env.SCENIX_MODEL}`)
+  : join(root, 'bench', 'results');
+const outPath = join(resultsDir, `${new Date().toISOString().replaceAll(':', '-')}.json`);
+await mkdir(resultsDir, { recursive: true });
 await writeFile(outPath, JSON.stringify(results, null, 2));
 console.log(`${results.filter(item => item.pass).length}/${results.length} passed → ${outPath}`);

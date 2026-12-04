@@ -45,6 +45,8 @@ export async function openAgent({
 }) {
   const { agentDir, modelRuntime, model } = binding;
   const currentSamples = new Map();
+  // 同一轮里仪表盘已经显示后，不再允许 a2ui_render 重复展示同样的内容。
+  let dashboardShown = false;
   const settingsManager = SettingsManager.inMemory({ retry: { enabled: false } });
   const resourceLoader = new DefaultResourceLoader({
     cwd,
@@ -65,7 +67,10 @@ export async function openAgent({
           return { ...message, content: [{ type: 'text', text: JSON.stringify(sample) }] };
         }),
       }));
-      pi.on('agent_end', () => currentSamples.clear());
+      pi.on('agent_end', () => {
+        currentSamples.clear();
+        dashboardShown = false;
+      });
       pi.on('before_provider_request', event => {
         onPayload(event.payload);
       });
@@ -78,6 +83,7 @@ export async function openAgent({
         description: '批量发送 A2UI v0.9 界面消息。更改时更新原有 surface。',
         parameters: Type.Object({ messages: Type.Array(Type.Record(Type.String(), Type.Unknown())) }),
         execute: async (_id, { messages }) => {
+          if (dashboardShown) throw new Error('仪表盘已经显示，请直接用文字回答，不要再用 a2ui_render 重复展示。');
           render(messages);
           return textResult('已更新界面。');
         },
@@ -113,6 +119,7 @@ export async function openAgent({
         }),
         execute: async (_id, query) => {
           const groups = await dashboard(query);
+          dashboardShown = true;
           return textResult(`已显示仪表盘，共 ${groups} 个分组。`);
         },
       });
