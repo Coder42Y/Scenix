@@ -55,6 +55,40 @@ test('groups beyond the display cap are counted but not returned', async t => {
   assert.equal(result.total, 150);
 });
 
+test('a date dimension can be bucketed by granularity', async t => {
+  const aggregate = await setup(t, [
+    'day,stamp,amount,kind',
+    '2024-01-03,2024-01-03 08:00:00,1,a',
+    '2024-01-20,2024-01-20 09:30:00,2,a',
+    '2024-02-10,2024-02-10 10:00:00,4,b',
+    '2024-04-01,2024-04-01 11:00:00,8,b',
+    '2025-01-05,2025-01-05 12:00:00,16,a',
+  ]);
+  const labels = result => result.rows.map(row => [row.label, row.value]);
+
+  assert.deepEqual(labels(await aggregate({ dimension: 'day', metric: 'amount', granularity: 'month' })), [
+    ['2024-01', 3], ['2024-02', 4], ['2024-04', 8], ['2025-01', 16],
+  ]);
+  assert.deepEqual(labels(await aggregate({ dimension: 'day', metric: 'amount', granularity: 'quarter' })), [
+    ['2024-Q1', 7], ['2024-Q2', 8], ['2025-Q1', 16],
+  ]);
+  assert.deepEqual(labels(await aggregate({ dimension: 'stamp', metric: 'amount', granularity: 'year' })), [
+    ['2024', 15], ['2025', 16],
+  ]);
+  // 2024-01-03 和 2024-01-20 分属不同的周，标签是该周周一的日期。
+  assert.deepEqual(labels(await aggregate({ dimension: 'day', granularity: 'week' })).slice(0, 2), [
+    ['2024-01-01', 1], ['2024-01-15', 1],
+  ]);
+
+  const total = await aggregate({ dimension: 'day', metric: 'amount', granularity: 'month' });
+  assert.equal(total.total, 4);
+});
+
+test('granularity only applies to date columns', async t => {
+  const aggregate = await setup(t, ['day,kind,amount', '2024-01-03,a,1', '2024-02-03,b,2']);
+  await assert.rejects(aggregate({ dimension: 'kind', granularity: 'month' }), /不是日期列/);
+});
+
 test('a filter column must differ from the dimension and have few values', async t => {
   const rows = ['id,kind'];
   for (let index = 0; index < 80; index++) rows.push(`${index},${index % 2 ? 'a' : 'b'}`);

@@ -7,6 +7,7 @@ export const catalogId = 'https://scenix.local/catalogs/dashboard-v0.9.json';
 export const dashboardId = 'csv-dashboard';
 export const chartDatasetName = 'orders';
 export const basicComponents = ['Column', 'Row', 'Text', 'Button'];
+const granularityNames = { day: '日', week: '周', month: '月', quarter: '季度', year: '年' };
 
 export const chartApi = {
   name: 'Chart',
@@ -39,7 +40,7 @@ export function dashboardRows(rows, selection, note) {
 // 分组被截断时提示读者，避免把前 N 个误读成全部。
 export function coverageNote(query, shown, total) {
   if (total <= shown) return '';
-  const order = query.sort === 'value' ? '按数值从高到低' : '按名称排序';
+  const order = query.sort === 'value' ? '按数值从高到低' : query.granularity ? '按时间顺序' : '按名称排序';
   return `${order}，仅显示前 ${shown} 个分组，共 ${total} 个。`;
 }
 
@@ -60,7 +61,7 @@ export function dashboardTree(query, options, title) {
         height: 225,
         mark: { type: 'bar', color: '#376b58' },
         encoding: {
-          x: { field: 'label', type: 'ordinal', title: query.dimension, sort: null },
+          x: { field: 'label', type: 'ordinal', title: query.granularity ? `${query.dimension}（按${granularityNames[query.granularity]}）` : query.dimension, sort: null },
           y: { field: 'value', type: 'quantitative', title: '数值' },
         },
       },

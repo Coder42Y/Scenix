@@ -4,6 +4,8 @@
 
   { "id": "taxis-borough-fare", "dataset": "taxis.csv", "prompt": "分析这份 CSV：按上车行政区统计车费总额，能按支付方式筛选。", "expect": { "dimension": "pickup_borough", "metric": "fare", "filterColumn": "payment" } },
   { "id": "taxis-payment-count", "dataset": "taxis.csv", "prompt": "分析这份 CSV：不同支付方式各有多少单，能按车辆颜色筛选。", "expect": { "dimension": "payment", "metric": null, "filterColumn": "color" } },
+  { "id": "taxis-week-fare", "dataset": "taxis.csv", "prompt": "分析这份 CSV：按周统计车费总额。", "expect": { "dimension": ["pickup", "dropoff"], "metric": "fare", "granularity": "week" } },
+  { "id": "iowa-year-bucket", "dataset": "iowa-electricity.csv", "prompt": "分析这份 CSV：按年份看发电量总和。", "expect": { "dimension": "year", "metric": "net_generation", "granularity": "year" } },
   { "id": "taxis-zone-tip", "dataset": "taxis.csv", "prompt": "分析这份 CSV：哪些上车区域的小费总额最高？", "expect": { "dimension": "pickup_zone", "metric": "tip", "sort": "value" } },
 
   { "id": "titanic-class-count", "dataset": "titanic.csv", "prompt": "分析这份 CSV：各舱位等级的乘客人数，能按性别筛选。", "expect": { "dimension": ["class", "pclass"], "metric": null, "filterColumn": "sex" } },
@@ -13,7 +15,8 @@
 
   { "id": "weather-type-rain", "dataset": "seattle-weather.csv", "prompt": "分析这份 CSV：按天气类型统计降水量总和。", "expect": { "dimension": "weather", "metric": "precipitation" } },
   { "id": "weather-type-days", "dataset": "seattle-weather.csv", "prompt": "分析这份 CSV：每种天气出现了多少天。", "expect": { "dimension": "weather", "metric": null } },
-  { "id": "weather-month-rain", "dataset": "seattle-weather.csv", "known": "无日期分桶，只能按整日期分组", "prompt": "分析这份 CSV：按月份看降水量总和。", "expect": { "dimension": "date", "metric": "precipitation" } },
+  { "id": "weather-month-rain", "dataset": "seattle-weather.csv", "prompt": "分析这份 CSV：按月份看降水量总和。", "expect": { "dimension": "date", "metric": "precipitation", "granularity": "month" } },
+  { "id": "weather-year-days", "dataset": "seattle-weather.csv", "prompt": "分析这份 CSV：每年的天数有多少，能按天气类型筛选。", "expect": { "dimension": "date", "metric": null, "granularity": "year", "filterColumn": "weather" } },
 
   { "id": "stocks-symbol-count", "dataset": "stocks.csv", "prompt": "分析这份 CSV：每只股票有多少条记录。", "expect": { "dimension": "symbol", "metric": null } },
   { "id": "stocks-compare", "dataset": "stocks.csv", "known": "只有求和，没有均值", "prompt": "分析这份 CSV：对比各家公司的平均股价。", "expect": { "dimension": "symbol", "metric": "price" } },

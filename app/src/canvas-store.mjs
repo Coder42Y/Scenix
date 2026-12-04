@@ -10,6 +10,7 @@ export const dashboardQuery = z.object({
   dimension: z.string().min(1),
   metric: z.string().min(1).optional(),
   filterColumn: z.string().min(1).optional(),
+  granularity: z.enum(['day', 'week', 'month', 'quarter', 'year']).optional(),
   sort: z.enum(['label', 'value']).optional(),
   limit: z.number().int().min(1).max(100).optional(),
 }).refine(query => query.filterColumn !== query.dimension, {
