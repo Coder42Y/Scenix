@@ -1,0 +1,60 @@
+import { spawn } from 'node:child_process';
+
+const stderrLimit = 2000;
+const killGraceMs = 3000;
+
+export class TurnCancelled extends Error {
+  constructor() {
+    super('已取消。');
+    this.name = 'TurnCancelled';
+  }
+}
+
+// 起一个按行输出 JSON 事件的 CLI 进程。onEvent 收到每个事件；进程结束后 conclude 给出结果或抛出原因。
+export function runJsonLines({ executable, args, cwd, env, stdin, notFound, onEvent, conclude }) {
+  const child = spawn(executable, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+  let cancelled = false;
+  let killTimer;
+
+  const result = new Promise((resolve, reject) => {
+    let stderr = '';
+    let buffer = '';
+    child.on('error', failure => reject(failure.code === 'ENOENT' ? new Error(notFound) : failure));
+    child.stderr.on('data', chunk => {
+      stderr = (stderr + chunk).slice(-stderrLimit);
+    });
+    child.stdout.on('data', chunk => {
+      buffer += chunk;
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+      for (const line of lines) {
+        try {
+          onEvent(JSON.parse(line));
+        } catch (failure) {
+          if (!(failure instanceof SyntaxError)) reject(failure);
+        }
+      }
+    });
+    child.on('close', code => {
+      clearTimeout(killTimer);
+      if (cancelled) return reject(new TurnCancelled());
+      try {
+        resolve(conclude({ code, stderr: stderr.trim() }));
+      } catch (failure) {
+        reject(failure);
+      }
+    });
+  });
+
+  child.stdin.on('error', () => {});
+  child.stdin.end(stdin);
+
+  return {
+    result,
+    cancel() {
+      cancelled = true;
+      child.kill('SIGTERM');
+      killTimer = setTimeout(() => child.kill('SIGKILL'), killGraceMs);
+    },
+  };
+}

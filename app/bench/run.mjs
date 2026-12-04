@@ -9,6 +9,7 @@ import { dashboardQuery } from '../src/canvas-store.mjs';
 import { coverageNote, dashboardTree } from '../src/catalog.mjs';
 import { startToolServer } from '../src/mcp-server.mjs';
 import { claudeRuntime } from '../src/runtimes/claude-code.mjs';
+import { codexRuntime } from '../src/runtimes/codex.mjs';
 import { createTools } from '../src/tools.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -35,8 +36,13 @@ async function createCsv(source, directory) {
   };
 }
 
-// 经本地 MCP 服务驱动 Claude Code：工具与 Pi 路径是同一份定义。
-async function runClaude(handlers, directory, testCase, result) {
+const cliRuntimes = {
+  'claude-code': () => claudeRuntime({ executable: process.env.SCENIX_CLAUDE_PATH ?? '/opt/homebrew/bin/claude' }),
+  codex: () => codexRuntime({ executable: process.env.SCENIX_CODEX_PATH ?? '/Users/kris/.local/bin/codex' }),
+};
+
+// 经本地 MCP 服务驱动 CLI runtime：工具与 Pi 路径是同一份定义。
+async function runCli(handlers, directory, testCase, result) {
   const toolset = createTools(handlers);
   for (const tool of toolset.tools) {
     const execute = tool.execute;
@@ -52,10 +58,10 @@ async function runClaude(handlers, directory, testCase, result) {
   const server = await startToolServer();
   const session = server.addSession(toolset);
   try {
-    const turn = claudeRuntime({ executable: process.env.SCENIX_CLAUDE_PATH ?? '/opt/homebrew/bin/claude' }).execute({
+    const turn = cliRuntimes[process.env.SCENIX_RUNTIME]().execute({
       prompt: testCase.prompt,
       cwd: directory,
-      mcp: { url: session.url, headers: session.headers },
+      mcp: { url: session.url, token: session.token, headers: session.headers },
       systemPrompt: instructions,
       toolNames: toolset.tools.map(tool => tool.name),
       model: process.env.SCENIX_MODEL,
@@ -94,8 +100,8 @@ async function runCase(binding, testCase) {
       },
       sampleEnabled: () => true,
     };
-    if (process.env.SCENIX_RUNTIME === 'claude-code') {
-      await runClaude(handlers, directory, testCase, result);
+    if (process.env.SCENIX_RUNTIME) {
+      await runCli(handlers, directory, testCase, result);
       return score(result, testCase.expect);
     }
     session = await openAgent({
@@ -140,7 +146,7 @@ function score(result, expect) {
 const cases = JSON.parse(await readFile(join(root, 'bench', 'cases.json'), 'utf8'));
 const only = process.argv.slice(2);
 const selected = only.length ? cases.filter(testCase => only.includes(testCase.id)) : cases;
-const binding = process.env.SCENIX_RUNTIME === 'claude-code' ? null : await loadModelBinding();
+const binding = process.env.SCENIX_RUNTIME ? null : await loadModelBinding();
 const results = [];
 for (const testCase of selected) {
   const outcome = await runCase(binding, testCase);

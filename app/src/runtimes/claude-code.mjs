@@ -1,14 +1,6 @@
-import { spawn } from 'node:child_process';
+import { runJsonLines } from './process.mjs';
 
-const stderrLimit = 2000;
-const killGraceMs = 3000;
-
-export class TurnCancelled extends Error {
-  constructor() {
-    super('已取消。');
-    this.name = 'TurnCancelled';
-  }
-}
+export { TurnCancelled } from './process.mjs';
 
 // 只放行 Scenix 自己的工具：内置的 Bash、Edit 等全部关掉，不读用户本机的 MCP 和 settings。
 export function buildClaudeArgs({ mcp, systemPrompt, toolNames, model, effort, resumeSessionId }) {
@@ -38,67 +30,32 @@ export function claudeRuntime({ executable }) {
     id: 'claude-code',
     name: 'Claude Code',
     execute({ prompt, cwd, mcp, systemPrompt, toolNames, model, effort, resumeSessionId, onText, onSession }) {
-      const child = spawn(executable, buildClaudeArgs({ mcp, systemPrompt, toolNames, model, effort, resumeSessionId }), {
+      let sessionId = resumeSessionId;
+      let final;
+      return runJsonLines({
+        executable,
+        args: buildClaudeArgs({ mcp, systemPrompt, toolNames, model, effort, resumeSessionId }),
         cwd,
-        stdio: ['pipe', 'pipe', 'pipe'],
-      });
-      let cancelled = false;
-      let killTimer;
-
-      const result = new Promise((resolve, reject) => {
-        let sessionId = resumeSessionId;
-        let final;
-        let stderr = '';
-        let buffer = '';
-
-        child.on('error', failure => {
-          reject(failure.code === 'ENOENT' ? new Error('找不到 Claude Code，请确认它已安装。') : failure);
-        });
-        child.stderr.on('data', chunk => {
-          stderr = (stderr + chunk).slice(-stderrLimit);
-        });
-        child.stdout.on('data', chunk => {
-          buffer += chunk;
-          const lines = buffer.split('\n');
-          buffer = lines.pop();
-          for (const line of lines) {
-            let event;
-            try {
-              event = JSON.parse(line);
-            } catch {
-              continue;
-            }
-            if (event.session_id && event.session_id !== sessionId) {
-              sessionId = event.session_id;
-              onSession?.(sessionId);
-            }
-            if (event.type === 'stream_event' && event.event?.type === 'content_block_delta' && event.event.delta?.type === 'text_delta') {
-              onText(event.event.delta.text);
-            } else if (event.type === 'result') {
-              final = event;
-            }
+        env: process.env,
+        stdin: JSON.stringify({ type: 'user', message: { role: 'user', content: prompt } }) + '\n',
+        notFound: '找不到 Claude Code，请确认它已安装。',
+        onEvent(event) {
+          if (event.session_id && event.session_id !== sessionId) {
+            sessionId = event.session_id;
+            onSession?.(sessionId);
           }
-        });
-        child.on('close', code => {
-          clearTimeout(killTimer);
-          if (cancelled) return reject(new TurnCancelled());
-          if (final?.is_error) return reject(new Error(String(final.result || '运行失败。')));
-          if (final) return resolve({ text: String(final.result ?? ''), sessionId });
-          reject(new Error(stderr.trim() || `Claude Code 异常退出（${code}）。`));
-        });
-      });
-
-      child.stdin.on('error', () => {});
-      child.stdin.end(JSON.stringify({ type: 'user', message: { role: 'user', content: prompt } }) + '\n');
-
-      return {
-        result,
-        cancel() {
-          cancelled = true;
-          child.kill('SIGTERM');
-          killTimer = setTimeout(() => child.kill('SIGKILL'), killGraceMs);
+          if (event.type === 'stream_event' && event.event?.type === 'content_block_delta' && event.event.delta?.type === 'text_delta') {
+            onText(event.event.delta.text);
+          } else if (event.type === 'result') {
+            final = event;
+          }
         },
-      };
+        conclude({ code, stderr }) {
+          if (final?.is_error) throw new Error(String(final.result || '运行失败。'));
+          if (final) return { text: String(final.result ?? ''), sessionId };
+          throw new Error(stderr || `Claude Code 异常退出（${code}）。`);
+        },
+      });
     },
   };
 }
