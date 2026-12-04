@@ -170,6 +170,42 @@ test('the average of a metric can be requested instead of the sum', async t => {
   await assert.rejects(aggregate({ dimension: 'kind', aggregation: 'avg' }), /需要指定数值列/);
 });
 
+test('a header-only first sheet is skipped in favour of the next sheet with data', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'scenix-sheets-test-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const source = join(directory, 'book.xlsx');
+  const builder = join(directory, 'build.py');
+  await writeFile(builder, [
+    'import sys',
+    'from openpyxl import Workbook',
+    'book = Workbook()',
+    'empty = book.active',
+    'empty.title = "空表"',
+    'empty.append(["只有表头"])',
+    'data = book.create_sheet("数据")',
+    'data.append(["地区", "金额"])',
+    'data.append(["华东", 1])',
+    'data.append(["华北", 2])',
+    'book.save(sys.argv[1])',
+  ].join('\n'));
+  await new Promise((resolve, reject) => {
+    execFile('uv', ['run', '--no-project', '--with', 'openpyxl==3.1.5', 'python', builder, source], { timeout: 60000 }, error => (
+      error ? reject(error) : resolve()
+    ));
+  });
+
+  const { profile } = await runCsv({ operation: 'import', database: join(directory, 'data.duckdb'), source });
+  assert.equal(profile.sheet, '数据');
+  assert.equal(profile.rowCount, 2);
+});
+
+test('a limit below one is rejected instead of falling back to the default', async t => {
+  const aggregate = await setup(t, ['kind,amount', 'a,1', 'b,2']);
+  await assert.rejects(aggregate({ dimension: 'kind', limit: 0 }), /至少为 1/);
+  await assert.rejects(aggregate({ dimension: 'kind', limit: -3 }), /至少为 1/);
+  assert.equal((await aggregate({ dimension: 'kind', limit: 1 })).rows.length, 1);
+});
+
 test('granularity only applies to date columns', async t => {
   const aggregate = await setup(t, ['day,kind,amount', '2024-01-03,a,1', '2024-02-03,b,2']);
   await assert.rejects(aggregate({ dimension: 'kind', granularity: 'month' }), /不是日期列/);
