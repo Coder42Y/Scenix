@@ -7,7 +7,7 @@
   "scripts": {
     "build:renderer": "esbuild src/renderer.jsx --bundle --jsx=automatic --outfile=dist/renderer.js",
     "start": "npm run build:renderer && electron .",
-    "test": "npm run build:renderer && node --test test/flow.test.mjs test/aggregate.test.mjs",
+    "test": "npm run build:renderer && node --test test/flow.test.mjs test/aggregate.test.mjs test/credential-store.test.mjs test/providers.test.mjs test/mcp-server.test.mjs",
     "package:macos": "npm run build:renderer && node scripts/package-macos.mjs",
     "test:macos": "node scripts/test-macos.mjs"
   },
@@ -15,6 +15,7 @@
     "@a2ui/react": "0.16.1",
     "@a2ui/web_core": "0.16.1",
     "@earendil-works/pi-coding-agent": "1.6.0",
+    "@modelcontextprotocol/sdk": "1.29.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "typebox": "1.4.7",
