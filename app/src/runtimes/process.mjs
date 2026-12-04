@@ -11,8 +11,10 @@ export class TurnCancelled extends Error {
 }
 
 // 起一个按行输出 JSON 事件的 CLI 进程。onEvent 收到每个事件；进程结束后 conclude 给出结果或抛出原因。
-export function runJsonLines({ executable, args, cwd, env, stdin, notFound, onEvent, conclude }) {
+// interactive 为真时 stdin 保持打开，由 onEvent 的第二个参数 io 写入回答并在结束时关闭。
+export function runJsonLines({ executable, args, cwd, env, stdin, interactive = false, notFound, onEvent, conclude }) {
   const child = spawn(executable, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const io = { write: text => child.stdin.write(text), end: () => child.stdin.end() };
   let cancelled = false;
   let killTimer;
 
@@ -29,7 +31,7 @@ export function runJsonLines({ executable, args, cwd, env, stdin, notFound, onEv
       buffer = lines.pop();
       for (const line of lines) {
         try {
-          onEvent(JSON.parse(line));
+          onEvent(JSON.parse(line), io);
         } catch (failure) {
           if (!(failure instanceof SyntaxError)) reject(failure);
         }
@@ -47,7 +49,8 @@ export function runJsonLines({ executable, args, cwd, env, stdin, notFound, onEv
   });
 
   child.stdin.on('error', () => {});
-  child.stdin.end(stdin);
+  if (interactive) child.stdin.write(stdin);
+  else child.stdin.end(stdin);
 
   return {
     result,

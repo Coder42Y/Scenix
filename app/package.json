@@ -7,7 +7,7 @@
   "scripts": {
     "build:renderer": "esbuild src/renderer.jsx --bundle --jsx=automatic --outfile=dist/renderer.js",
     "start": "npm run build:renderer && electron .",
-    "test": "npm run build:renderer && node --test test/flow.test.mjs test/aggregate.test.mjs test/credential-store.test.mjs test/providers.test.mjs test/mcp-server.test.mjs test/claude-runtime.test.mjs test/codex-runtime.test.mjs",
+    "test": "npm run build:renderer && node --test test/flow.test.mjs test/aggregate.test.mjs test/credential-store.test.mjs test/providers.test.mjs test/mcp-server.test.mjs test/claude-runtime.test.mjs test/codex-runtime.test.mjs test/access-policy.test.mjs",
     "package:macos": "npm run build:renderer && node scripts/package-macos.mjs",
     "test:macos": "node scripts/test-macos.mjs"
   },

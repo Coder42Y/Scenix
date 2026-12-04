@@ -44,6 +44,33 @@ test('arguments disable built-in tools, isolate MCP and settings, and allow only
   assert.equal(later[later.indexOf('--effort') + 1], 'high');
 });
 
+test('disk access: deny keeps no built-in tools, allow adds read-only tools, ask leaves them to be approved', () => {
+  const at = (args, flag) => args[args.indexOf(flag) + 1];
+  const common = { mcp, systemPrompt: 's', toolNames: ['csv_describe'] };
+
+  const deny = buildClaudeArgs({ ...common, diskAccess: 'deny' });
+  assert.equal(at(deny, '--tools'), '');
+  assert.equal(at(deny, '--allowedTools'), 'mcp__scenix__csv_describe');
+  assert.equal(at(deny, '--permission-mode'), 'dontAsk');
+  assert.equal(deny.includes('--permission-prompts'), false, 'older CLIs do not know this flag');
+
+  const allow = buildClaudeArgs({ ...common, diskAccess: 'allow' });
+  assert.equal(at(allow, '--tools'), 'Read,Glob,Grep');
+  assert.equal(at(allow, '--allowedTools'), 'mcp__scenix__csv_describe,Read,Glob,Grep');
+  assert.equal(at(allow, '--permission-mode'), 'dontAsk');
+
+  const ask = buildClaudeArgs({ ...common, diskAccess: 'ask' });
+  assert.equal(at(ask, '--tools'), 'Read,Glob,Grep');
+  assert.equal(at(ask, '--allowedTools'), 'mcp__scenix__csv_describe');
+  assert.equal(at(ask, '--permission-mode'), 'default');
+  assert.equal(ask.includes('--dangerously-skip-permissions'), false);
+  assert.equal(at(ask, '--permission-prompt-tool'), 'stdio');
+  assert.equal(deny.includes('--permission-prompt-tool'), false);
+  assert.equal(allow.includes('--permission-prompt-tool'), false);
+
+  assert.equal(at(buildClaudeArgs(common), '--tools'), '', 'deny is the default');
+});
+
 test('a turn streams text, reports the session and resolves with the final text', async t => {
   const fake = await fakeClaude(t, `
     emit({ type: 'system', subtype: 'init', session_id: 'sess-1' });
@@ -63,6 +90,49 @@ test('a turn streams text, reports the session and resolves with the final text'
   assert.deepEqual(sessions, ['sess-1']);
   assert.deepEqual(result, { text: '你好', sessionId: 'sess-1' });
   assert.ok((await fake.argv()).includes('--strict-mcp-config'));
+});
+
+// 假 claude：先发一个读取项目外文件的审批请求，等收到回答后把回答原样放进结果。
+const approvalScript = `
+  emit({ type: 'system', subtype: 'init', session_id: 's' });
+  emit({ type: 'control_request', request_id: 'r1', request: { subtype: 'can_use_tool', tool_name: 'Read', input: { file_path: '/etc/hosts' }, description: '/etc/hosts' } });
+  let buffer = '';
+  process.stdin.on('data', chunk => {
+    buffer += chunk;
+    for (const line of buffer.split('\\n')) {
+      if (!line) continue;
+      const message = JSON.parse(line);
+      if (message.type !== 'control_response') continue;
+      emit({ type: 'result', subtype: 'success', is_error: false, result: JSON.stringify(message.response), session_id: 's' });
+      process.exit(0);
+    }
+  });
+`;
+
+test('ask mode forwards an approval request and returns the user answer to the CLI', async t => {
+  const fake = await fakeClaude(t, approvalScript);
+  const asked = [];
+  const run = answer => claudeRuntime({ executable: fake.path }).execute({
+    prompt: 'x', cwd: tmpdir(), mcp, systemPrompt: 's', toolNames: [], diskAccess: 'ask', onText() {},
+    onApproval: async request => { asked.push(request); return answer; },
+  }).result;
+
+  const allowed = JSON.parse((await run(true)).text);
+  assert.equal(allowed.request_id, 'r1');
+  assert.deepEqual(allowed.response, { behavior: 'allow', updatedInput: { file_path: '/etc/hosts' } });
+  assert.deepEqual(asked[0], { tool: 'Read', input: { file_path: '/etc/hosts' }, description: '/etc/hosts' });
+
+  const denied = JSON.parse((await run(false)).text);
+  assert.equal(denied.response.behavior, 'deny');
+  assert.match(denied.response.message, /用户/);
+});
+
+test('ask mode without an approval handler denies instead of reading', async t => {
+  const fake = await fakeClaude(t, approvalScript);
+  const turn = claudeRuntime({ executable: fake.path }).execute({
+    prompt: 'x', cwd: tmpdir(), mcp, systemPrompt: 's', toolNames: [], diskAccess: 'ask', onText() {},
+  });
+  assert.equal(JSON.parse((await turn.result).text).response.behavior, 'deny');
 });
 
 test('an error result rejects with the reason in plain words', async t => {
