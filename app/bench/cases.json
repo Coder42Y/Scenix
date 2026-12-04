@@ -21,7 +21,7 @@
   { "id": "weather-year-days", "dataset": "seattle-weather.csv", "prompt": "分析这份 CSV：每年的天数有多少，能按天气类型筛选。", "expect": { "dimension": "date", "metric": null, "granularity": "year", "filterColumn": "weather" } },
 
   { "id": "stocks-symbol-count", "dataset": "stocks.csv", "prompt": "分析这份 CSV：每只股票有多少条记录。", "expect": { "dimension": "symbol", "metric": null } },
-  { "id": "stocks-compare", "dataset": "stocks.csv", "known": "只有求和，没有均值", "prompt": "分析这份 CSV：对比各家公司的平均股价。", "expect": { "dimension": "symbol", "metric": "price" } },
+  { "id": "stocks-compare", "dataset": "stocks.csv", "prompt": "分析这份 CSV：对比各家公司的平均股价。", "expect": { "dimension": "symbol", "metric": "price", "aggregation": "avg" } },
 
   { "id": "flights-year", "dataset": "flights.csv", "prompt": "分析这份 CSV：按年份统计乘客总数。", "expect": { "dimension": "year", "metric": "passengers" } },
   { "id": "flights-month-year", "dataset": "flights.csv", "prompt": "分析这份 CSV：按月份统计乘客总数，能按年份筛选。", "expect": { "dimension": "month", "metric": "passengers", "filterColumn": "year" } },
@@ -37,7 +37,7 @@
   { "id": "penguins-island-sex", "dataset": "penguins.csv", "prompt": "分析这份 CSV：各岛屿的企鹅数量，能按性别筛选。", "expect": { "dimension": "island", "metric": null, "filterColumn": "sex" } },
 
   { "id": "bill-day-tip", "dataset": "餐厅账单.csv", "prompt": "分析这份 CSV：按星期统计小费总额，能按餐段筛选。", "expect": { "dimension": "星期", "metric": "小费", "filterColumn": "餐段" } },
-  { "id": "bill-day-amount", "dataset": "餐厅账单.csv", "known": "账单金额混入 ¥，列被识别为文本，无法求和", "prompt": "分析这份 CSV：按星期统计账单金额总和。", "expect": { "dimension": "星期", "metric": "账单金额" } },
+  { "id": "bill-day-amount", "dataset": "餐厅账单.csv", "prompt": "分析这份 CSV：按星期统计账单金额总和。", "expect": { "dimension": "星期", "metric": "账单金额" } },
   { "id": "bill-gender-smoker", "dataset": "餐厅账单.csv", "prompt": "分析这份 CSV：男女顾客各多少人，能按是否吸烟筛选。", "expect": { "dimension": "性别", "metric": null, "filterColumn": "是否吸烟" } },
 
   { "id": "penguin-cn-flipper", "dataset": "企鹅测量.csv", "prompt": "分析这份 CSV：按物种统计鳍长总和，能按性别筛选。", "expect": { "dimension": "物种", "metric": "鳍长_毫米", "filterColumn": "性别" } },

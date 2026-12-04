@@ -114,6 +114,62 @@ test('an Excel workbook imports its first sheet as typed columns', async t => {
   assert.deepEqual(byRegion.rows, [{ label: '华东', value: 180 }, { label: '华北', value: 250.5 }]);
 });
 
+async function importCsv(t, rows) {
+  const directory = await mkdtemp(join(tmpdir(), 'scenix-clean-test-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const source = join(directory, 'data.csv');
+  await writeFile(source, rows.join('\n') + '\n');
+  const database = join(directory, 'data.duckdb');
+  const { profile } = await runCsv({ operation: 'import', database, source });
+  const aggregate = query => runCsv({ operation: 'aggregate', database, query, selected: null, includeOptions: false });
+  return { profile, aggregate, type: name => profile.columns.find(column => column.name === name)?.type };
+}
+
+test('a text column of formatted numbers is cleaned so it can be summed', async t => {
+  const { profile, type, aggregate } = await importCsv(t, [
+    'day,amount,note',
+    '"周一","¥1,234.50",a',
+    '"周一","$100",b',
+    '"周二","2,000",c',
+    '"周二","  ",d',
+    '"周三","N/A",e',
+    '"周三","￥ 50",f',
+  ]);
+  assert.equal(type('amount'), 'DOUBLE');
+  assert.deepEqual(profile.cleaned, ['amount']);
+  const result = await aggregate({ dimension: 'day', metric: 'amount' });
+  assert.deepEqual(result.rows, [
+    { label: '周一', value: 1334.5 }, { label: '周三', value: 50 }, { label: '周二', value: 2000 },
+  ]);
+});
+
+test('a column with anything unparseable, or an ambiguous format, is left alone', async t => {
+  const mixed = await importCsv(t, ['id,amount', '1,¥100', '2,¥200', '3,abc']);
+  assert.equal(mixed.type('amount'), 'VARCHAR');
+  assert.equal(mixed.profile.cleaned, undefined);
+
+  const european = await importCsv(t, ['id,amount', '1,"1.234,56"', '2,"2.000,00"']);
+  assert.equal(european.type('amount'), 'VARCHAR');
+  await assert.rejects(
+    european.aggregate({ dimension: 'id', metric: 'amount' }),
+    /需要是数值才能求和.*如实告诉用户/s,
+  );
+
+  const codes = await importCsv(t, ['id,code', '1,007', '2,010', '3,123']);
+  assert.equal(codes.profile.cleaned, undefined);
+});
+
+test('the average of a metric can be requested instead of the sum', async t => {
+  const { aggregate } = await importCsv(t, ['kind,price', 'a,10', 'a,20', 'b,5']);
+  assert.deepEqual((await aggregate({ dimension: 'kind', metric: 'price', aggregation: 'avg' })).rows, [
+    { label: 'a', value: 15 }, { label: 'b', value: 5 },
+  ]);
+  assert.deepEqual((await aggregate({ dimension: 'kind', metric: 'price' })).rows, [
+    { label: 'a', value: 30 }, { label: 'b', value: 5 },
+  ]);
+  await assert.rejects(aggregate({ dimension: 'kind', aggregation: 'avg' }), /需要指定数值列/);
+});
+
 test('granularity only applies to date columns', async t => {
   const aggregate = await setup(t, ['day,kind,amount', '2024-01-03,a,1', '2024-02-03,b,2']);
   await assert.rejects(aggregate({ dimension: 'kind', granularity: 'month' }), /不是日期列/);
