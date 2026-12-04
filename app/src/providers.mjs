@@ -1,5 +1,8 @@
 // 首屏列出的订阅登录和 API key 提供方。主流的排在前面，其余按名称排序。
-const featuredSubscriptions = ['openai-codex', 'anthropic', 'github-copilot', 'kimi-coding', 'xai', 'openai', 'openrouter'];
+const featuredSubscriptions = ['openai-codex', 'github-copilot', 'kimi-coding', 'xai', 'openai', 'openrouter'];
+
+// Anthropic 不允许第三方应用提供 Claude.ai 登录或保存其令牌，Claude 只提供 API key。
+const subscriptionBlocked = new Set(['anthropic']);
 const featuredApiKeys = [
   'deepseek', 'openai', 'anthropic', 'google', 'openrouter', 'xai', 'mistral', 'groq', 'moonshotai', 'minimax', 'together', 'fireworks',
 ];
@@ -19,7 +22,7 @@ export function listProviders(runtime) {
   const apiKeys = [];
   for (const provider of runtime.getProviders()) {
     const modelCount = runtime.getModels(provider.id).length;
-    if (provider.auth?.oauth) subscriptions.push({ id: provider.id, name: provider.auth.oauth.name, modelCount });
+    if (provider.auth?.oauth && !subscriptionBlocked.has(provider.id)) subscriptions.push({ id: provider.id, name: provider.auth.oauth.name, modelCount });
     if (provider.auth?.apiKey && modelCount > 0) apiKeys.push({ id: provider.id, name: provider.auth.apiKey.name, modelCount });
   }
   return { subscriptions: ranked(subscriptions, featuredSubscriptions), apiKeys: ranked(apiKeys, featuredApiKeys) };

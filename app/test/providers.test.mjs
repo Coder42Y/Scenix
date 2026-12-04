@@ -15,7 +15,8 @@ async function emptyRuntime(t) {
 test('subscriptions and API-key providers are listed with featured ones first', async t => {
   const { subscriptions, apiKeys } = listProviders(await emptyRuntime(t));
 
-  assert.deepEqual(subscriptions.slice(0, 3).map(item => item.id), ['openai-codex', 'anthropic', 'github-copilot']);
+  assert.deepEqual(subscriptions.slice(0, 3).map(item => item.id), ['openai-codex', 'github-copilot', 'kimi-coding']);
+  assert.equal(subscriptions.some(item => item.id === 'anthropic'), false, 'Claude subscription login is not offered');
   assert.ok(subscriptions.some(item => item.id === 'kimi-coding'));
   assert.ok(subscriptions.every(item => item.name));
 
