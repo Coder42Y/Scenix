@@ -1,0 +1,113 @@
+// 无头基准：直接驱动 openAgent，不启动 Electron。用法：node bench/run.mjs [caseId ...]
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadModelBinding, openAgent } from '../src/agent.mjs';
+import { dashboardQuery } from '../src/canvas-store.mjs';
+import { coverageNote, dashboardTree } from '../src/catalog.mjs';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const script = join(root, 'runtime', 'csv.py');
+
+// 与 src/csv-store.mjs 相同的协议。后者依赖 electron，这里直接调 uv。
+function runCsv(request) {
+  return new Promise((resolve, reject) => {
+    const child = execFile('uv', ['run', '--script', script], { timeout: 45000, maxBuffer: 2 * 1024 * 1024 }, (error, output, stderr) => {
+      if (error) return reject(new Error(stderr.trim() || error.message));
+      resolve(JSON.parse(output));
+    });
+    child.stdin.end(JSON.stringify(request));
+  });
+}
+
+async function createCsv(source, directory) {
+  const database = join(directory, 'data.duckdb');
+  const { profile } = await runCsv({ operation: 'import', database, source });
+  return {
+    describe: async () => profile,
+    sample: () => runCsv({ operation: 'sample', database }),
+    aggregate: (query, selected = null, includeOptions = false) => runCsv({ operation: 'aggregate', database, query, selected, includeOptions }),
+  };
+}
+
+async function runCase(binding, testCase) {
+  const directory = await mkdtemp(join(tmpdir(), 'scenix-bench-'));
+  const result = { id: testCase.id, queries: [], renders: 0, toolErrors: [], error: null };
+  let session;
+  try {
+    const csv = await createCsv(join(root, 'bench', 'datasets', testCase.dataset), directory);
+    session = await openAgent({
+      cwd: directory,
+      binding,
+      sessionPath: join(directory, 'session.jsonl'),
+      csv,
+      render: messages => {
+        result.renders++;
+        (result.rendered ??= []).push(messages);
+      },
+      dashboard: async input => {
+        const query = dashboardQuery.parse(input);
+        const { rows, options, total } = await csv.aggregate(query, null, true);
+        // 存下真实产出的组件树和数据，报告里按 App 同一份 spec 重绘图表。
+        result.queries.push({
+          query, rows: rows.length, total, options, data: rows, note: coverageNote(query, rows.length, total),
+          tree: dashboardTree(query, options, query.title),
+        });
+        return rows.length;
+      },
+      sampleEnabled: () => true,
+      onText: () => {},
+      onPayload: () => {},
+      onResponse: () => {},
+    });
+    await session.prompt(testCase.prompt);
+    for (const message of session.messages) {
+      if (message.role === 'toolResult' && message.isError) {
+        result.toolErrors.push({ tool: message.toolName, text: message.content?.[0]?.text });
+      }
+    }
+    const last = session.messages.at(-1);
+    if (last?.role === 'assistant' && last.stopReason === 'error') result.error = last.errorMessage;
+    result.answer = last?.role === 'assistant' ? last.content?.filter(part => part.type === 'text').map(part => part.text).join('') : undefined;
+  } catch (error) {
+    result.error = error.message;
+  } finally {
+    session?.dispose();
+    await rm(directory, { recursive: true, force: true });
+  }
+  return score(result, testCase.expect);
+}
+
+// expect 里缺省的键不检查；null 表示必须缺省（如 metric 为 null 即计数）；数组表示任一即可。
+function matches(actual, wanted) {
+  if (wanted === null) return actual === undefined;
+  return Array.isArray(wanted) ? wanted.includes(actual) : actual === wanted;
+}
+
+function score(result, expect) {
+  const final = result.queries.at(-1);
+  const columns = final && Object.entries(expect).every(([key, wanted]) => matches(final.query[key], wanted));
+  return { ...result, columnsMatch: Boolean(columns), nonEmpty: Boolean(final && final.rows > 0), pass: Boolean(columns && final.rows > 0 && !result.error) };
+}
+
+const cases = JSON.parse(await readFile(join(root, 'bench', 'cases.json'), 'utf8'));
+const only = process.argv.slice(2);
+const selected = only.length ? cases.filter(testCase => only.includes(testCase.id)) : cases;
+const binding = await loadModelBinding();
+const results = [];
+for (const testCase of selected) {
+  const outcome = await runCase(binding, testCase);
+  results.push(outcome);
+  const { queries, ...summary } = outcome;
+  console.log(`${outcome.pass ? 'PASS' : 'FAIL'} ${outcome.id}`, JSON.stringify({ ...summary, queries: queries.map(({ query, rows }) => ({ query, rows })) }));
+}
+// 默认模型的结果放在 results/ 顶层，report.mjs 只读这里；显式指定模型时放进各自的子目录。
+const resultsDir = process.env.SCENIX_MODEL
+  ? join(root, 'bench', 'results', `${process.env.SCENIX_PROVIDER}-${process.env.SCENIX_MODEL}`)
+  : join(root, 'bench', 'results');
+const outPath = join(resultsDir, `${new Date().toISOString().replaceAll(':', '-')}.json`);
+await mkdir(resultsDir, { recursive: true });
+await writeFile(outPath, JSON.stringify(results, null, 2));
+console.log(`${results.filter(item => item.pass).length}/${results.length} passed → ${outPath}`);

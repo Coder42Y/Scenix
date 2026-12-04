@@ -355,3 +355,40 @@ test('project sessions are queued independently and approvals never grant trust 
   const continuation = rig.requests.findLast(messages => JSON.stringify(messages.at(-1).content).includes('生成互动卡片'));
   assert.ok(continuation.some(message => JSON.stringify(message.content).includes('并行 alpha')));
 });
+
+test('a card is refused once the dashboard has been shown in the same turn', { timeout: 40000 }, async t => {
+  const rig = await setup(t, async (response, messages) => {
+    const last = messages.at(-1);
+    if (last.role !== 'tool') return respond(response, tool('inspect_csv', 'csv_describe', {}));
+    if (last.tool_call_id === 'inspect_csv') {
+      return respond(response, tool('show_dashboard', 'csv_dashboard', { title: '按月统计订单', dimension: 'month', metric: 'orders' }));
+    }
+    if (last.tool_call_id === 'show_dashboard') {
+      return respond(response, tool('extra_card', 'a2ui_render', { messages: [
+        { version, createSurface: { surfaceId: 'card', catalogId } },
+        { version, updateComponents: { surfaceId: 'card', components: [{ id: 'root', component: 'Text', text: '重复的卡片' }] } },
+      ] }));
+    }
+    return respond(response, undefined, '已完成。');
+  });
+  const csv = join(rig.profile, 'orders.csv');
+  await writeFile(csv, 'month,orders\n1,10\n2,20\n');
+  const page = await (await rig.launch()).firstWindow();
+  await page.getByLabel('导入 CSV').setInputFiles(csv);
+  await page.getByText('orders.csv', { exact: true }).waitFor({ timeout: 8000 });
+  await page.getByRole('textbox', { name: '问题' }).fill('分析这份 CSV');
+  await page.getByRole('button', { name: '发送' }).click();
+  await page.getByText('已完成。', { exact: true }).waitFor({ timeout: 10000 });
+
+  const refusal = rig.requests.at(-1).find(message => message.tool_call_id === 'extra_card');
+  assert.match(JSON.stringify(refusal.content), /仪表盘已经显示/);
+  assert.equal(await page.locator('[data-surface-id="card"]').count(), 0);
+  assert.equal(await page.locator('[data-surface-id="csv-dashboard"]').count(), 1);
+});
+
+test('an Excel workbook imports through the window like a CSV', { timeout: 40000 }, async t => {
+  const rig = await setup(t);
+  const page = await (await rig.launch()).firstWindow();
+  await page.getByLabel('导入 CSV').setInputFiles(fileURLToPath(new URL('./fixtures/sales.xlsx', import.meta.url)));
+  await page.getByText('sales.xlsx', { exact: true }).waitFor({ timeout: 10000 });
+});

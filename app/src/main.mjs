@@ -11,7 +11,7 @@ import { createCsvStore } from './csv-store.mjs';
 import { readLocalJson, writeLocalJson } from './local-json.mjs';
 import { canvasLayout, createCanvasStore, dashboardQuery } from './canvas-store.mjs';
 import {
-  basicComponents, catalogId, chartApi, dashboardId, dashboardRows, dashboardTree, filterApi, makeCatalog, version,
+  basicComponents, catalogId, chartApi, coverageNote, dashboardId, dashboardRows, dashboardTree, filterApi, makeCatalog, version,
 } from './catalog.mjs';
 
 const cwd = fileURLToPath(new URL('../', import.meta.url));
@@ -127,7 +127,7 @@ function createWorkspace({ project, queue, getModel, publish }) {
     const messages = [];
     if (!panel) messages.push({ version, createSurface: { surfaceId: dashboardId, catalogId } });
     if (!dataOnly) messages.push(next.tree);
-    messages.push(dashboardRows(next.dataModel.rows, next.dataModel.selection));
+    messages.push(dashboardRows(next.dataModel.rows, next.dataModel.selection, next.dataModel.note));
     panel = next;
     publish({ type: 'surface', turnId: activeTurn, messages });
   }
@@ -135,13 +135,13 @@ function createWorkspace({ project, queue, getModel, publish }) {
   async function showDashboard(input) {
     const query = dashboardQuery.parse(input);
     await ensureCsv();
-    const { rows, options } = await csv.aggregate(query, null, true);
+    const { rows, options, total } = await csv.aggregate(query, null, true);
     renderDashboard({
       query,
       options,
       source: csv.source(),
       tree: dashboardTree(query, options, query.title),
-      dataModel: { rows, selection: null },
+      dataModel: { rows, selection: null, note: coverageNote(query, rows.length, total) },
     });
     return rows.length;
   }
@@ -160,7 +160,7 @@ function createWorkspace({ project, queue, getModel, publish }) {
       source,
       options,
       tree: dashboardTree(query, options, query.title),
-      dataModel: { rows, selection: projection.selection },
+      dataModel: { rows, selection: projection.selection, note: coverageNote(query, rows.length, projection.total) },
     });
     history.source = source;
     await persist();
@@ -175,8 +175,9 @@ function createWorkspace({ project, queue, getModel, publish }) {
     if (csv.source()?.path !== activePanel.source.path) {
       return await refreshCsv(activePanel.source.path, selection);
     }
-    const { rows } = await csv.aggregate(activePanel.query, selection);
-    renderDashboard({ ...activePanel, dataModel: { rows, selection } }, { dataOnly: true });
+    const { rows, total } = await csv.aggregate(activePanel.query, selection);
+    const note = coverageNote(activePanel.query, rows.length, total);
+    renderDashboard({ ...activePanel, dataModel: { rows, selection, note } }, { dataOnly: true });
     return sourceDetails(activePanel.source);
   }
 

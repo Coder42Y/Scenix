@@ -1,0 +1,45 @@
+[
+  { "id": "tips-day-tip", "dataset": "tips.csv", "prompt": "分析这份 CSV：按星期统计小费总额，并且能按餐段筛选。", "expect": { "dimension": "day", "metric": "tip", "filterColumn": "time" } },
+  { "id": "tips-vague", "dataset": "tips.csv", "prompt": "分析这份 CSV：帮我看看这份数据。", "expect": {} },
+
+  { "id": "taxis-borough-fare", "dataset": "taxis.csv", "prompt": "分析这份 CSV：按上车行政区统计车费总额，能按支付方式筛选。", "expect": { "dimension": "pickup_borough", "metric": "fare", "filterColumn": "payment" } },
+  { "id": "taxis-payment-count", "dataset": "taxis.csv", "prompt": "分析这份 CSV：不同支付方式各有多少单，能按车辆颜色筛选。", "expect": { "dimension": "payment", "metric": null, "filterColumn": "color" } },
+  { "id": "taxis-week-fare", "dataset": "taxis.csv", "prompt": "分析这份 CSV：按周统计车费总额。", "expect": { "dimension": ["pickup", "dropoff"], "metric": "fare", "granularity": "week" } },
+  { "id": "iowa-year-bucket", "dataset": "iowa-electricity.csv", "prompt": "分析这份 CSV：按年份看发电量总和。", "expect": { "dimension": "year", "metric": "net_generation", "granularity": "year" } },
+  { "id": "taxis-zone-tip", "dataset": "taxis.csv", "prompt": "分析这份 CSV：哪些上车区域的小费总额最高？", "expect": { "dimension": "pickup_zone", "metric": "tip", "sort": "value" } },
+
+  { "id": "titanic-class-count", "dataset": "titanic.csv", "prompt": "分析这份 CSV：各舱位等级的乘客人数，能按性别筛选。", "expect": { "dimension": ["class", "pclass"], "metric": null, "filterColumn": "sex" } },
+  { "id": "titanic-port-fare", "dataset": "titanic.csv", "prompt": "分析这份 CSV：按登船港口统计票价总额。", "expect": { "dimension": ["embark_town", "embarked"], "metric": "fare" } },
+  { "id": "titanic-alive-class", "dataset": "titanic.csv", "prompt": "分析这份 CSV：存活和遇难各多少人，能按舱位筛选。", "expect": { "dimension": ["alive", "survived"], "metric": null, "filterColumn": ["class", "pclass"] } },
+  { "id": "titanic-vague", "dataset": "titanic.csv", "prompt": "分析这份 CSV：哪个舱位的人最多？", "expect": { "dimension": ["class", "pclass"], "metric": null, "sort": "value" } },
+
+  { "id": "weather-type-rain", "dataset": "seattle-weather.csv", "prompt": "分析这份 CSV：按天气类型统计降水量总和。", "expect": { "dimension": "weather", "metric": "precipitation" } },
+  { "id": "weather-type-days", "dataset": "seattle-weather.csv", "prompt": "分析这份 CSV：每种天气出现了多少天。", "expect": { "dimension": "weather", "metric": null } },
+  { "id": "weather-month-rain", "dataset": "seattle-weather.csv", "prompt": "分析这份 CSV：按月份看降水量总和。", "expect": { "dimension": "date", "metric": "precipitation", "granularity": "month" } },
+  { "id": "xlsx-month-rain", "dataset": "气象.xlsx", "prompt": "分析这份 CSV：按月份看降水量总和。", "expect": { "dimension": "日期", "metric": "降水量", "granularity": "month" } },
+  { "id": "xlsx-weather-days", "dataset": "气象.xlsx", "prompt": "分析这份 CSV：每种天气出现了多少天。", "expect": { "dimension": "天气", "metric": null } },
+  { "id": "weather-year-days", "dataset": "seattle-weather.csv", "prompt": "分析这份 CSV：每年的天数有多少，能按天气类型筛选。", "expect": { "dimension": "date", "metric": null, "granularity": "year", "filterColumn": "weather" } },
+
+  { "id": "stocks-symbol-count", "dataset": "stocks.csv", "prompt": "分析这份 CSV：每只股票有多少条记录。", "expect": { "dimension": "symbol", "metric": null } },
+  { "id": "stocks-compare", "dataset": "stocks.csv", "known": "只有求和，没有均值", "prompt": "分析这份 CSV：对比各家公司的平均股价。", "expect": { "dimension": "symbol", "metric": "price" } },
+
+  { "id": "flights-year", "dataset": "flights.csv", "prompt": "分析这份 CSV：按年份统计乘客总数。", "expect": { "dimension": "year", "metric": "passengers" } },
+  { "id": "flights-month-year", "dataset": "flights.csv", "prompt": "分析这份 CSV：按月份统计乘客总数，能按年份筛选。", "expect": { "dimension": "month", "metric": "passengers", "filterColumn": "year" } },
+
+  { "id": "iowa-source", "dataset": "iowa-electricity.csv", "prompt": "分析这份 CSV：各能源类型的发电量总和。", "expect": { "dimension": "source", "metric": "net_generation" } },
+  { "id": "iowa-year-source", "dataset": "iowa-electricity.csv", "prompt": "分析这份 CSV：按年份看发电量，能按能源类型筛选。", "expect": { "dimension": "year", "metric": "net_generation", "filterColumn": "source" } },
+
+  { "id": "riots-race-gender", "dataset": "la-riots.csv", "prompt": "分析这份 CSV：按种族统计死亡人数，能按性别筛选。", "expect": { "dimension": "race", "metric": null, "filterColumn": "gender" } },
+  { "id": "riots-type", "dataset": "la-riots.csv", "prompt": "分析这份 CSV：各死亡类型的人数。", "expect": { "dimension": "type", "metric": null } },
+  { "id": "riots-neighborhood", "dataset": "la-riots.csv", "prompt": "分析这份 CSV：哪些街区的死亡人数最多？", "expect": { "dimension": "neighborhood", "metric": null, "sort": "value" } },
+
+  { "id": "penguins-mass", "dataset": "penguins.csv", "prompt": "分析这份 CSV：按物种统计体重总和，能按岛屿筛选。", "expect": { "dimension": "species", "metric": "body_mass_g", "filterColumn": "island" } },
+  { "id": "penguins-island-sex", "dataset": "penguins.csv", "prompt": "分析这份 CSV：各岛屿的企鹅数量，能按性别筛选。", "expect": { "dimension": "island", "metric": null, "filterColumn": "sex" } },
+
+  { "id": "bill-day-tip", "dataset": "餐厅账单.csv", "prompt": "分析这份 CSV：按星期统计小费总额，能按餐段筛选。", "expect": { "dimension": "星期", "metric": "小费", "filterColumn": "餐段" } },
+  { "id": "bill-day-amount", "dataset": "餐厅账单.csv", "known": "账单金额混入 ¥，列被识别为文本，无法求和", "prompt": "分析这份 CSV：按星期统计账单金额总和。", "expect": { "dimension": "星期", "metric": "账单金额" } },
+  { "id": "bill-gender-smoker", "dataset": "餐厅账单.csv", "prompt": "分析这份 CSV：男女顾客各多少人，能按是否吸烟筛选。", "expect": { "dimension": "性别", "metric": null, "filterColumn": "是否吸烟" } },
+
+  { "id": "penguin-cn-flipper", "dataset": "企鹅测量.csv", "prompt": "分析这份 CSV：按物种统计鳍长总和，能按性别筛选。", "expect": { "dimension": "物种", "metric": "鳍长_毫米", "filterColumn": "性别" } },
+  { "id": "penguin-cn-island", "dataset": "企鹅测量.csv", "prompt": "分析这份 CSV：各岛屿的企鹅数量。", "expect": { "dimension": "岛屿", "metric": null } }
+]
