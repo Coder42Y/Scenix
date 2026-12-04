@@ -16,6 +16,8 @@
   { "id": "weather-type-rain", "dataset": "seattle-weather.csv", "prompt": "分析这份 CSV：按天气类型统计降水量总和。", "expect": { "dimension": "weather", "metric": "precipitation" } },
   { "id": "weather-type-days", "dataset": "seattle-weather.csv", "prompt": "分析这份 CSV：每种天气出现了多少天。", "expect": { "dimension": "weather", "metric": null } },
   { "id": "weather-month-rain", "dataset": "seattle-weather.csv", "prompt": "分析这份 CSV：按月份看降水量总和。", "expect": { "dimension": "date", "metric": "precipitation", "granularity": "month" } },
+  { "id": "xlsx-month-rain", "dataset": "气象.xlsx", "prompt": "分析这份 CSV：按月份看降水量总和。", "expect": { "dimension": "日期", "metric": "降水量", "granularity": "month" } },
+  { "id": "xlsx-weather-days", "dataset": "气象.xlsx", "prompt": "分析这份 CSV：每种天气出现了多少天。", "expect": { "dimension": "天气", "metric": null } },
   { "id": "weather-year-days", "dataset": "seattle-weather.csv", "prompt": "分析这份 CSV：每年的天数有多少，能按天气类型筛选。", "expect": { "dimension": "date", "metric": null, "granularity": "year", "filterColumn": "weather" } },
 
   { "id": "stocks-symbol-count", "dataset": "stocks.csv", "prompt": "分析这份 CSV：每只股票有多少条记录。", "expect": { "dimension": "symbol", "metric": null } },

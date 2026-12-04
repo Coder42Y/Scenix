@@ -26,7 +26,7 @@ try {
   await mkdir(output, { recursive: true });
   await run('uv', [
     'run', '--no-project', '--python', '3.11',
-    '--with', 'duckdb==1.4.4', '--with', 'pyinstaller==6.22.3',
+    '--with', 'duckdb==1.4.4', '--with', 'openpyxl==3.1.5', '--with', 'pyinstaller==6.22.3',
     'python', '-m', 'PyInstaller', '--onedir', '--name', 'scenix-csv',
     '--distpath', join(work, 'runtime'), '--workpath', join(work, 'build'), '--specpath', work,
     join(appDir, 'runtime', 'csv.py'),

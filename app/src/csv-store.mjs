@@ -6,6 +6,7 @@ import { basename, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const script = fileURLToPath(new URL('../runtime/csv.py', import.meta.url));
+const dataExtensions = new Set(['.csv', '.xlsx']);
 
 function runCsv(request) {
   const bundled = app.isPackaged;
@@ -41,15 +42,15 @@ export function createCsvStore(folder) {
 
   return {
     async import(source, query, selected = null) {
-      if (typeof source !== 'string' || !isAbsolute(source) || extname(source).toLowerCase() !== '.csv') {
-        throw new Error('请选择本地 CSV 文件。');
+      if (typeof source !== 'string' || !isAbsolute(source) || !dataExtensions.has(extname(source).toLowerCase())) {
+        throw new Error('请选择本地 CSV 或 Excel（.xlsx）文件。');
       }
       const path = await realpath(source);
-      if (!(await stat(path)).isFile()) throw new Error('请选择本地 CSV 文件。');
+      if (!(await stat(path)).isFile()) throw new Error('请选择本地 CSV 或 Excel（.xlsx）文件。');
       if (folder) {
         const relativePath = relative(folder, path);
         if (relativePath === '..' || relativePath.startsWith('..' + sep) || isAbsolute(relativePath)) {
-          throw new Error('请选择项目文件夹内的 CSV。');
+          throw new Error('请选择项目文件夹内的数据文件。');
         }
       }
       const directory = await mkdtemp(join(tmpdir(), 'scenix-csv-'));

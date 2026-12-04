@@ -6,6 +6,8 @@ import { Chart, Filter, FilterContext } from './charts.jsx';
 import { dashboardId, makeCatalog } from './catalog.mjs';
 import './styles.css';
 
+const dataFiles = '.csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
 function Workspace({ workspaceId }) {
   const [draft, setDraft] = useState('');
   const [restored, setRestored] = useState(false);
@@ -62,7 +64,7 @@ function Workspace({ workspaceId }) {
   }
 
   function importCsv(file) {
-    return execute('正在导入 CSV', async () => {
+    return execute('正在导入数据', async () => {
       setDataset(await window.scenix.importCsv(workspaceId, file));
       setCanvasOpen(false);
       setReplacement(null);
@@ -236,11 +238,11 @@ function Workspace({ workspaceId }) {
             <button className="secondary" type="button" disabled={Boolean(busy)} onClick={openSavedCanvas}>打开已保存的 Canvas</button>
           )}
           <label className="import">
-            <span>导入 CSV</span>
+            <span>导入 CSV / Excel</span>
             <input
             type="file"
             aria-label="导入 CSV"
-            accept=".csv,text/csv"
+            accept={dataFiles}
             disabled={Boolean(busy)}
             onChange={event => {
               const file = event.target.files[0];
@@ -263,7 +265,7 @@ function Workspace({ workspaceId }) {
               {turns.length === 0 && (
                 <section className="empty">
                   <h2>{dataset ? '想从这份 CSV 了解什么？' : '分析工作台'}</h2>
-                  <p>{dataset ? '试试按日期统计数值，或对比不同类别。' : '拖入 CSV 开始分析，也可以直接输入问题。'}</p>
+                  <p>{dataset ? '试试按日期统计数值，或对比不同类别。' : '拖入 CSV 或 Excel 开始分析，也可以直接输入问题。'}</p>
                 </section>
               )}
               {turns.map(turn => (
@@ -303,8 +305,8 @@ function Workspace({ workspaceId }) {
                   </select>
                 </label>
                 <label className="import">
-                  <span>{replacement ? '已选择替换文件' : '替换 CSV'}</span>
-                  <input type="file" aria-label="替换 Canvas CSV" accept=".csv,text/csv" onChange={event => {
+                  <span>{replacement ? '已选择替换文件' : '替换数据文件'}</span>
+                  <input type="file" aria-label="替换 Canvas CSV" accept={dataFiles} onChange={event => {
                     setReplacement(event.target.files[0] ?? null);
                     event.target.value = '';
                   }} />

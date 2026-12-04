@@ -355,3 +355,10 @@ test('project sessions are queued independently and approvals never grant trust 
   const continuation = rig.requests.findLast(messages => JSON.stringify(messages.at(-1).content).includes('生成互动卡片'));
   assert.ok(continuation.some(message => JSON.stringify(message.content).includes('并行 alpha')));
 });
+
+test('an Excel workbook imports through the window like a CSV', { timeout: 40000 }, async t => {
+  const rig = await setup(t);
+  const page = await (await rig.launch()).firstWindow();
+  await page.getByLabel('导入 CSV').setInputFiles(fileURLToPath(new URL('./fixtures/sales.xlsx', import.meta.url)));
+  await page.getByText('sales.xlsx', { exact: true }).waitFor({ timeout: 10000 });
+});

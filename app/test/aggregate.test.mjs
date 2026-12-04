@@ -84,6 +84,28 @@ test('a date dimension can be bucketed by granularity', async t => {
   assert.equal(total.total, 4);
 });
 
+test('an Excel workbook imports its first sheet as typed columns', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'scenix-xlsx-test-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const source = fileURLToPath(new URL('./fixtures/sales.xlsx', import.meta.url));
+  const database = join(directory, 'data.duckdb');
+  const { profile } = await runCsv({ operation: 'import', database, source });
+
+  assert.equal(profile.sheet, '销量');
+  assert.equal(profile.rowCount, 4);
+  const types = Object.fromEntries(profile.columns.map(column => [column.name, column.type]));
+  assert.equal(types['日期'], 'DATE');
+  assert.equal(types['地区'], 'VARCHAR');
+  assert.equal(types['已付款'], 'BOOLEAN');
+  assert.match(types['金额'], /DOUBLE|DECIMAL|BIGINT/);
+
+  const monthly = await runCsv({
+    operation: 'aggregate', database, selected: null, includeOptions: false,
+    query: { dimension: '日期', metric: '金额', granularity: 'month' },
+  });
+  assert.deepEqual(monthly.rows, [{ label: '2024-01', value: 350.5 }, { label: '2024-02', value: 80 }]);
+});
+
 test('granularity only applies to date columns', async t => {
   const aggregate = await setup(t, ['day,kind,amount', '2024-01-03,a,1', '2024-02-03,b,2']);
   await assert.rejects(aggregate({ dimension: 'kind', granularity: 'month' }), /不是日期列/);

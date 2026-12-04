@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["duckdb==1.4.4"]
+# dependencies = ["duckdb==1.4.4", "openpyxl==3.1.5"]
 # ///
 
 import json
@@ -8,6 +8,7 @@ import math
 import shutil
 import sys
 import tempfile
+from datetime import date, datetime, time
 from pathlib import Path
 
 import duckdb
@@ -37,14 +38,66 @@ def profile(connection):
     }
 
 
+def cell_text(value):
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, datetime):
+        return value.date().isoformat() if value.time() == time(0) else value.isoformat(sep=" ")
+    if isinstance(value, date):
+        return value.isoformat()
+    return str(value)
+
+
+def csv_line(cells):
+    # 脚本自己叫 csv.py，标准库 csv 模块会被它遮住，所以手写。只在必要时加引号，保留 DuckDB 的类型推断。
+    return ",".join(
+        '"' + cell.replace('"', '""') + '"' if any(mark in cell for mark in ',"\r\n') else cell
+        for cell in cells
+    ) + "\n"
+
+
+def workbook_to_csv(source, destination):
+    """把 Excel 首个可见且有数据的工作表写成 CSV，类型交给 DuckDB 推断。返回工作表名。"""
+    from openpyxl import load_workbook
+
+    workbook = load_workbook(source, read_only=True, data_only=True)
+    try:
+        for sheet in workbook.worksheets:
+            if sheet.sheet_state != "visible":
+                continue
+            rows = (row for row in sheet.iter_rows(values_only=True) if any(cell is not None for cell in row))
+            header = next(rows, None)
+            if header is None:
+                continue
+            width = max(index for index, cell in enumerate(header, 1) if cell is not None)
+            names = [str(cell).strip() if cell is not None and str(cell).strip() else f"列{index}"
+                     for index, cell in enumerate(header[:width], 1)]
+            with open(destination, "w", newline="", encoding="utf-8") as output:
+                output.write(csv_line(names))
+                for row in rows:
+                    output.write(csv_line([cell_text(cell) for cell in (list(row) + [None] * width)[:width]]))
+            return sheet.title
+    finally:
+        workbook.close()
+    raise ValueError("Excel 文件里没有可读取的数据。")
+
+
 def import_csv(database, source, query, selected):
     # A fixed staging filename keeps CSV glob syntax from expanding a user's filename.
     with tempfile.TemporaryDirectory(dir=Path(database).parent) as folder:
         staging = Path(folder) / "input.csv"
-        shutil.copyfile(source, staging)
+        sheet = None
+        if Path(source).suffix.lower() == ".xlsx":
+            sheet = workbook_to_csv(source, staging)
+        else:
+            shutil.copyfile(source, staging)
         with duckdb.connect(database, config={"autoload_known_extensions": False}) as connection:
             connection.execute("CREATE TABLE source AS SELECT * FROM read_csv(?, header=true)", [str(staging)])
             shape = profile(connection)
+            if sheet is not None:
+                shape["sheet"] = sheet
             projection = aggregate(connection, query, selected, True) if query is not None else None
             return {"profile": shape, "projection": projection}
 
