@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('scenix', {
+  platform: process.platform,
   request: (id, input) => ipcRenderer.invoke('scenix:request', id, input),
   activate: id => ipcRenderer.invoke('scenix:activate', id),
   projects: () => ipcRenderer.invoke('scenix:projects'),

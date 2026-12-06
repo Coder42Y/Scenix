@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -116,7 +116,7 @@ async function setup(t, onRequest = async (response, messages) => respond(respon
     profile,
     requests,
     close,
-    async launch() {
+    async launch({ provider = 'fixture', model = 'fixture' } = {}) {
       const executablePath = process.env.SCENIX_TEST_EXECUTABLE;
       const args = ['--user-data-dir=' + join(profile, 'electron')];
       if (!executablePath) args.unshift(appDir);
@@ -127,14 +127,16 @@ async function setup(t, onRequest = async (response, messages) => respond(respon
         env: {
           ...process.env,
           PI_CODING_AGENT_DIR: profile,
-          SCENIX_PROVIDER: 'fixture',
-          SCENIX_MODEL: 'fixture',
+          SCENIX_PROVIDER: provider,
+          SCENIX_MODEL: model,
           SCENIX_UNATTENDED_TEST: '1',
           PATH: executablePath ? '/usr/bin:/bin:/usr/sbin:/sbin' : process.env.PATH,
         },
         timeout: 12000,
       });
-      await app.firstWindow();
+      const page = await app.firstWindow();
+      await page.setViewportSize({ width: 1280, height: 790 });
+      await page.locator('.project-pane:visible input[aria-label="导入 CSV"]:enabled').waitFor();
       assert.equal(await app.evaluate(({ app }) => app.isPackaged), Boolean(executablePath));
       assert.deepEqual(await app.evaluate(({ BrowserWindow }) => (
         BrowserWindow.getAllWindows().map(window => ({ visible: window.isVisible(), focused: window.isFocused() }))
@@ -143,6 +145,119 @@ async function setup(t, onRequest = async (response, messages) => respond(respon
     },
   };
 }
+
+async function setSampleSharing(privacy, enabled) {
+  const control = privacy.getByRole('checkbox', { name: '发送少量样本行' });
+  if (await control.isChecked() !== enabled) await control.click();
+  const checked = enabled ? ':checked' : ':not(:checked)';
+  await privacy.locator(`.sample-setting input:enabled${checked}`).waitFor({ timeout: 8000 });
+}
+
+test('the workbench keeps the same composer across the drawer breakpoint and exposes narrow session navigation', { timeout: 25000 }, async t => {
+  const rig = await setup(t);
+  const app = await rig.launch();
+  const page = await app.firstWindow();
+  const draft = page.getByRole('textbox', { name: '问题' });
+  const chat = page.getByRole('button', { name: '对话', exact: true });
+  const sessions = page.getByRole('button', { name: '会话', exact: true });
+  const workbench = page.getByRole('main', { name: '工作台' });
+  await workbench.getByRole('heading', { name: '拖入 CSV 或 Excel' }).waitFor();
+  const invalid = join(rig.profile, 'invalid.txt');
+  await writeFile(invalid, 'not a dataset');
+  await workbench.getByLabel('导入 CSV').setInputFiles(invalid);
+  await workbench.getByRole('alert').filter({ hasText: '检查文件后重新导入' }).waitFor();
+  await draft.fill('保留这段草稿');
+  const original = await draft.elementHandle();
+  await page.setViewportSize({ width: 1100, height: 750 });
+  await draft.waitFor({ state: 'hidden' });
+  await chat.click();
+  assert.equal(await draft.inputValue(), '保留这段草稿');
+  assert.equal(await original.evaluate(node => node === document.querySelector('textarea[aria-label="问题"]')), true);
+  await page.setViewportSize({ width: 700, height: 750 });
+  const navigation = page.getByRole('navigation', { name: '会话' });
+  await navigation.waitFor({ state: 'hidden' });
+  await sessions.click();
+  await navigation.getByRole('button', { name: '新建项目' }).waitFor();
+  await sessions.click();
+  await page.setViewportSize({ width: 1101, height: 750 });
+  await draft.waitFor();
+  assert.equal(await draft.inputValue(), '保留这段草稿');
+  assert.equal((await page.getByRole('region', { name: '对话栏' }).boundingBox()).width, 360);
+  assert.equal((await navigation.boundingBox()).width, 220);
+  assert.equal(rig.requests.length, 0);
+  await page.getByRole('button', { name: 'Pi', exact: false }).click();
+  const runtime = page.getByRole('dialog', { name: 'Runtime' });
+  await runtime.getByText('fixture', { exact: false }).waitFor();
+  assert.doesNotMatch(await runtime.innerText(), /Codex|Claude Code|Cursor|Antigravity/);
+  assert.equal(rig.requests.length, 0);
+});
+
+test('the Pi popover reports an explicitly selected subscription with no login as disconnected', { timeout: 25000 }, async t => {
+  const rig = await setup(t);
+  await writeFile(join(rig.profile, 'auth.json'), '{}');
+  const app = await rig.launch({ provider: 'openai-codex', model: 'gpt-5.6-luna' });
+  const page = await app.firstWindow();
+  await page.getByRole('button', { name: 'Pi Runtime' }).click();
+  const runtime = page.getByRole('dialog', { name: 'Runtime' });
+  await runtime.getByText(/Pi 未连接/).waitFor({ timeout: 5000 });
+  assert.doesNotMatch(await runtime.innerText(), /当前使用/);
+  assert.equal(rig.requests.length, 0);
+});
+
+test('a failed sample-setting write is visible in the privacy inspector while chat is closed', { timeout: 45000 }, async t => {
+  const rig = await setup(t);
+  const csv = join(rig.profile, 'orders.csv');
+  await writeFile(csv, 'month,region,orders\n1,north,10\n1,south,20\n');
+  const page = await (await rig.launch()).firstWindow();
+  await page.getByLabel('导入 CSV').setInputFiles(csv);
+  await page.getByText('orders.csv', { exact: true }).waitFor({ timeout: 8000 });
+  await page.getByRole('textbox', { name: '问题' }).fill('分析这份 CSV');
+  await page.getByRole('button', { name: '发送' }).click();
+  await page.getByRole('status').waitFor({ state: 'hidden', timeout: 8000 });
+  await page.getByRole('button', { name: '展开到 Canvas' }).click();
+  const canvas = page.getByRole('complementary', { name: 'Canvas', exact: true });
+  const bar = canvas.locator('svg [aria-label*="数值: 30"]');
+  await bar.waitFor({ timeout: 8000 });
+  const expanded = await canvas.elementHandle();
+  await page.setViewportSize({ width: 1040, height: 750 });
+  await page.getByRole('region', { name: '对话栏' }).waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: '已发给模型的内容' }).click();
+  const privacy = page.getByRole('complementary', { name: '已发给模型的内容' });
+  const samples = privacy.getByRole('checkbox', { name: '发送少量样本行' });
+  assert.equal(await samples.isChecked(), true);
+  const requests = rig.requests.length;
+
+  // Force the real atomic rename to fail even if the runner has elevated file permissions.
+  const history = join(rig.profile, 'electron', 'workspace-local.json');
+  const backup = history + '.backup';
+  await rename(history, backup);
+  try {
+    await mkdir(history);
+    try {
+      // A click, not uncheck(): the controlled input is expected to remain checked.
+      await samples.click();
+      await privacy.getByRole('alert').filter({ hasText: /样本分享设置未保存.*再切换开关/ }).waitFor({ timeout: 5000 });
+      assert.equal(await samples.isChecked(), true);
+      assert.equal(JSON.parse(await readFile(backup, 'utf8')).samples, true);
+      assert.equal(await expanded.evaluate(node => node.isConnected), true);
+      await bar.waitFor({ timeout: 5000 });
+    } finally {
+      await rmdir(history);
+    }
+  } finally {
+    await rename(backup, history);
+  }
+
+  await samples.click();
+  await privacy.getByRole('alert').waitFor({ state: 'hidden', timeout: 5000 });
+  await page.waitForFunction(() => {
+    const input = document.querySelector('.sample-setting input');
+    return input && !input.checked && !input.disabled;
+  }, null, { timeout: 5000 });
+  assert.equal(JSON.parse(await readFile(history, 'utf8')).samples, false);
+  await bar.waitFor();
+  assert.equal(rig.requests.length, requests);
+});
 
 test('Scenix renders a Pi session inline and filters and restores a real CSV dashboard without another model request', { timeout: 55000 }, async t => {
   const rig = await setup(t);
@@ -169,7 +284,7 @@ test('Scenix renders a Pi session inline and filters and restores a real CSV das
   await page.getByText('orders.csv', { exact: true }).waitFor({ timeout: 8000 });
   await page.getByRole('button', { name: '已发给模型的内容' }).click({ timeout: 3000 });
   const privacy = page.getByRole('complementary', { name: '已发给模型的内容' });
-  await privacy.getByRole('checkbox', { name: '发送少量样本行' }).uncheck();
+  await setSampleSharing(privacy, false);
   await input.fill('分析这份 CSV');
   await send.click();
   const dashboard = page.locator('[data-surface-id="csv-dashboard"]');
@@ -195,6 +310,14 @@ test('Scenix renders a Pi session inline and filters and restores a real CSV das
 
   await page.getByRole('button', { name: '展开到 Canvas' }).click();
   const canvas = page.getByRole('complementary', { name: 'Canvas' });
+  const expanded = await canvas.elementHandle();
+  await privacy.getByRole('button', { name: '收起' }).click();
+  await canvas.waitFor();
+  await page.getByRole('button', { name: '已发给模型的内容' }).click();
+  await privacy.waitFor();
+  assert.equal(await expanded.evaluate(node => node.isConnected), true);
+  assert.equal((await privacy.boundingBox()).width, 380);
+  await privacy.getByRole('button', { name: '收起' }).click();
   await canvas.getByRole('combobox', { name: '布局' }).selectOption({ label: '宽屏' });
   await canvas.getByRole('button', { name: '保存' }).click();
   await canvas.getByText('已保存').waitFor({ timeout: 8000 });
@@ -233,7 +356,7 @@ test('Scenix renders a Pi session inline and filters and restores a real CSV das
   await reopened.getByRole('button', { name: '已发给模型的内容' }).click();
   const restoredPrivacy = reopened.getByRole('complementary', { name: '已发给模型的内容' });
   assert.equal(await restoredPrivacy.getByRole('checkbox', { name: '发送少量样本行' }).isChecked(), false);
-  await restoredPrivacy.getByRole('checkbox', { name: '发送少量样本行' }).check();
+  await setSampleSharing(restoredPrivacy, true);
   await reopened.getByRole('textbox', { name: '问题' }).fill('分析这份 CSV');
   await reopened.getByRole('button', { name: '发送' }).click();
   await reopened.getByRole('status').waitFor({ state: 'hidden' });
@@ -241,7 +364,7 @@ test('Scenix renders a Pi session inline and filters and restores a real CSV das
   assert.match(JSON.stringify(latestInspection.at(-1).content), /sampleRows/);
   assert.match(JSON.stringify(latestInspection.at(-1).content), /61/);
 
-  await restoredPrivacy.getByRole('checkbox', { name: '发送少量样本行' }).uncheck();
+  await setSampleSharing(restoredPrivacy, false);
   await reopened.getByRole('textbox', { name: '问题' }).fill('分析这份 CSV');
   await reopened.getByRole('button', { name: '发送' }).click();
   await reopened.getByRole('status').waitFor({ state: 'hidden' });

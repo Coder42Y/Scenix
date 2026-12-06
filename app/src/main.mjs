@@ -5,7 +5,7 @@ import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { A2uiClientActionSchema, A2uiMessageListSchema, MessageProcessor } from '@a2ui/web_core/v0_9';
 import { z } from 'zod';
-import { loadModelBinding, openAgent } from './agent.mjs';
+import { loadModelBinding, openAgent, piThinkingLevel } from './agent.mjs';
 import { createPermissions, createRunQueue } from './project-runtime.mjs';
 import { createCsvStore } from './csv-store.mjs';
 import { readLocalJson, writeLocalJson } from './local-json.mjs';
@@ -27,6 +27,7 @@ const requestSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('save-canvas'), layout: canvasLayout }),
   z.object({ kind: z.literal('refresh-canvas'), path: z.string().optional() }),
   z.object({ kind: z.literal('restore') }),
+  z.object({ kind: z.literal('pi-status') }),
   z.object({ kind: z.literal('share-samples'), enabled: z.boolean() }),
   z.object({ kind: z.literal('permission-status') }),
   z.object({ kind: z.literal('permission-revoke') }),
@@ -193,6 +194,14 @@ function createWorkspace({ project, queue, getModel, publish }) {
 
   async function request(input) {
     const value = requestSchema.parse(input);
+    if (value.kind === 'pi-status') {
+      try {
+        const { model } = await getModel();
+        return { state: 'ready', model: model.id, thinking: piThinkingLevel };
+      } catch (failure) {
+        return { state: failure.code === 'PI_NOT_CONFIGURED' ? 'empty' : 'error' };
+      }
+    }
     if (value.kind === 'permission-decision') return await permissions.decide(value);
     if (value.kind === 'permission-status') return await permissions.trusted();
     if (value.kind === 'permission-revoke') return await permissions.revoke();
@@ -264,7 +273,7 @@ function createWorkspace({ project, queue, getModel, publish }) {
               activeEntry.answer += delta;
               publish({ type: 'text', turnId: activeTurn, delta });
             },
-            onPayload: payload => publish({ type: 'provider-payload', payload: JSON.stringify(payload, null, 2) }),
+            onPayload: payload => publish({ type: 'provider-payload', turnId: activeTurn, payload: JSON.stringify(payload, null, 2) }),
             onResponse: status => publish({ type: 'provider-response', status }),
           });
           const prompt = value.kind === 'prompt'
@@ -300,8 +309,9 @@ function createWorkspace({ project, queue, getModel, publish }) {
 
 app.whenReady().then(async () => {
   const window = new BrowserWindow({
-    width: 980,
+    width: 1280,
     height: 790,
+    ...(process.platform === 'darwin' && { titleBarStyle: 'hiddenInset' }),
     minWidth: 430,
     minHeight: 580,
     show: !unattended,
@@ -323,7 +333,10 @@ app.whenReady().then(async () => {
   const queue = createRunQueue(3);
   let active = 'local';
   let binding;
-  const getModel = () => binding ??= loadModelBinding();
+  const getModel = () => binding ??= loadModelBinding().catch(error => {
+    binding = undefined;
+    throw error;
+  });
 
   function send(event) {
     if (!window.isDestroyed()) window.webContents.send('scenix:event', event);

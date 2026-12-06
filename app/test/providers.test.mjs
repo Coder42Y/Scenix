@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { promisify } from 'node:util';
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { customProviderConfig, listProviders } from '../src/providers.mjs';
 
@@ -25,6 +27,29 @@ test('subscriptions and API-key providers are listed with featured ones first', 
   assert.ok(apiKeys.every(item => item.name && item.modelCount > 0), 'providers without models are hidden');
   assert.equal(apiKeys.some(item => item.id === 'openai-codex'), false, 'a subscription-only provider has no API-key entry');
   assert.equal(new Set(apiKeys.map(item => item.id)).size, apiKeys.length);
+});
+
+async function bindingResult(t, provider, model, providers = {}) {
+  const directory = await mkdtemp(join(tmpdir(), 'scenix-binding-test-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await writeFile(join(directory, 'auth.json'), '{}');
+  await writeFile(join(directory, 'models.json'), JSON.stringify({ providers }));
+  const module = new URL('../src/agent.mjs', import.meta.url);
+  const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `
+    import { loadModelBinding } from ${JSON.stringify(module.href)};
+    const result = await loadModelBinding().then(({ model }) => ({ model: model.id }), error => ({ code: error.code }));
+    console.log(JSON.stringify(result));
+  `], { env: { HOME: directory, PI_CODING_AGENT_DIR: directory, SCENIX_PROVIDER: provider, SCENIX_MODEL: model } });
+  return JSON.parse(stdout);
+}
+
+test('an explicitly selected Pi subscription without an OAuth login is not connected', async t => {
+  assert.deepEqual(await bindingResult(t, 'openai-codex', 'gpt-5.6-luna'), { code: 'PI_NOT_CONFIGURED' });
+});
+
+test('an explicitly selected loopback provider does not need a subscription login', async t => {
+  const local = customProviderConfig({ baseUrl: 'http://127.0.0.1:9/v1', modelId: 'local-model', protocol: 'openai-completions' });
+  assert.deepEqual(await bindingResult(t, 'local', 'local-model', { local }), { model: 'local-model' });
 });
 
 test('a custom provider becomes an openai-compatible provider config', () => {

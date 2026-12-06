@@ -18,6 +18,8 @@ function textResult(text) {
   return { content: [{ type: 'text', text }], details: {} };
 }
 
+export const piThinkingLevel = 'off';
+
 export async function loadModelBinding() {
   const explicitProvider = process.env.SCENIX_PROVIDER;
   const explicitModel = process.env.SCENIX_MODEL;
@@ -32,8 +34,10 @@ export async function loadModelBinding() {
   });
   const provider = explicitProvider ?? 'openai-codex';
   const modelId = explicitModel ?? 'gpt-6.2-sol';
-  if (!explicitProvider && !modelRuntime.hasConfiguredAuth(provider)) {
-    throw new Error('请先在 Pi 中连接 ChatGPT，再打开 Scenix。');
+  const auth = modelRuntime.getProvider(provider)?.auth;
+  const requiresLogin = !explicitProvider || (auth?.oauth && !auth.apiKey);
+  if (requiresLogin && !modelRuntime.isUsingOAuth(provider)) {
+    throw Object.assign(new Error('Pi 未连接。先在 Pi 中登录对应的订阅服务。'), { code: 'PI_NOT_CONFIGURED' });
   }
   const model = modelRuntime.getModel(provider, modelId);
   if (!model) throw new Error(`Pi 找不到模型 ${provider}/${modelId}。`);
@@ -108,7 +112,7 @@ export async function openAgent({
     resourceLoader,
     settingsManager,
     sessionManager: SessionManager.open(sessionPath, undefined, cwd),
-    thinkingLevel: 'off',
+    thinkingLevel: piThinkingLevel,
     tools,
   });
   session.subscribe(event => {
