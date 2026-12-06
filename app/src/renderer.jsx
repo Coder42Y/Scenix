@@ -9,12 +9,13 @@ import './styles.css';
 
 const dataFiles = '.csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-function Workspace({ workspaceId, sessionsOpen, toggleSessions }) {
+function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, toggleSessions, closeSessionDrawer }) {
   const compactChat = useMedia('(max-width: 1100px)');
   const [wideChat, setWideChat] = useState(true);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const chatOpen = compactChat ? drawerOpen : wideChat;
-  const setChatOpen = compactChat ? setDrawerOpen : setWideChat;
+  const [overlay, setOverlay] = useState(null);
+  const chatOpen = compactChat ? overlay === 'chat' : wideChat;
+  const privacyOpen = overlay === 'privacy';
+  const seenActivation = useRef(activation);
   const chatId = useId();
   const privacyId = useId();
   const chatButton = useRef(null);
@@ -22,7 +23,6 @@ function Workspace({ workspaceId, sessionsOpen, toggleSessions }) {
   const [canvasError, setCanvasError] = useState('');
   const [draft, setDraft] = useState('');
   const [restored, setRestored] = useState(false);
-  const [privacyOpen, setPrivacyOpen] = useState(false);
   const [samples, setSamples] = useState(true);
   const [sampleError, setSampleError] = useState('');
   const [providerRequest, setProviderRequest] = useState(null);
@@ -162,11 +162,21 @@ function Workspace({ workspaceId, sessionsOpen, toggleSessions }) {
     if (chatOpen) thread.current.scrollTop = thread.current.scrollHeight;
   }, [lastTurn, chatOpen]);
 
+  // Selection changes (including a notification reactivating the current project)
+  // reveal an existing request for approval without making any decision for it.
+  useEffect(() => {
+    if (activation === undefined || activation === seenActivation.current) return;
+    seenActivation.current = activation;
+    if (!approval) return;
+    if (compactChat) setOverlay('chat');
+    else setWideChat(true);
+  }, [activation, approval, compactChat]);
+
   function filter(selection) {
     return execute('正在筛选', async () => {
       const source = await window.scenix.request(workspaceId, { kind: 'filter', surfaceId: dashboardId, selection });
       setDataset(source);
-    });
+    }, expanded ? setCanvasError : setError);
   }
 
   function openSavedCanvas() {
@@ -227,12 +237,25 @@ function Workspace({ workspaceId, sessionsOpen, toggleSessions }) {
   const dashboard = surfaces.find(surface => surface.id === dashboardId);
   const canImport = restored && !busy;
   const expanded = canvasOpen && dashboard;
+  function togglePrivacy() {
+    if (!privacyOpen) closeSessionDrawer();
+    setOverlay(privacyOpen ? null : 'privacy');
+  }
   function closePrivacy() {
-    setPrivacyOpen(false);
+    setOverlay(null);
     privacyButton.current?.focus();
   }
+  function toggleChat() {
+    if (compactChat) {
+      if (!chatOpen) closeSessionDrawer();
+      setOverlay(chatOpen ? null : 'chat');
+    } else {
+      setWideChat(!chatOpen);
+    }
+  }
   function closeChat() {
-    setChatOpen(false);
+    if (compactChat) setOverlay(null);
+    else setWideChat(false);
     chatButton.current?.focus();
   }
 
@@ -242,15 +265,18 @@ function Workspace({ workspaceId, sessionsOpen, toggleSessions }) {
     }} onDrop={event => event.preventDefault()}>
       <header className="toolbar">
         <button type="button" className="secondary sessions-toggle" aria-label="会话"
-          aria-controls="sessions" aria-expanded={sessionsOpen} onClick={toggleSessions}><Icon name="sessions" /></button>
+          aria-controls="sessions" aria-expanded={sessionsOpen} onClick={() => {
+            if (narrowSessions && !sessionsOpen) setOverlay(null);
+            toggleSessions();
+          }}><Icon name="sessions" /></button>
         <h1>Scenix</h1>
         <div className="toolbar-actions">
           <RuntimeControl workspaceId={workspaceId} />
           <button className="secondary privacy-toggle" type="button" ref={privacyButton}
             aria-controls={privacyOpen ? privacyId : undefined} aria-expanded={privacyOpen}
-            onClick={() => setPrivacyOpen(!privacyOpen)}>已发给模型的内容</button>
+            onClick={togglePrivacy}>已发给模型的内容</button>
           <button className="secondary" type="button" ref={chatButton} aria-controls={chatId}
-            aria-expanded={chatOpen} onClick={() => setChatOpen(!chatOpen)}>对话</button>
+            aria-expanded={chatOpen} onClick={toggleChat}>对话{approval && <span className="approval-indicator">待审批</span>}</button>
         </div>
       </header>
       <div className={`workspace-body${chatOpen ? ' chat-open' : ''}`}>
@@ -399,16 +425,21 @@ function App() {
   const sessionsOpen = narrowSessions ? drawerSessions : wideSessions;
   const setSessionsOpen = narrowSessions ? setDrawerSessions : setWideSessions;
   const [projects, setProjects] = useState([]);
-  const [active, setActive] = useState('local');
+  const [selection, setSelection] = useState({ id: 'local', activation: 0 });
+  const active = selection.id;
   const [phases, setPhases] = useState(new Map());
   const [error, setError] = useState('');
   const [choosing, setChoosing] = useState(false);
 
   function activate(id) {
-    setActive(id);
+    setSelection(previous => ({ id, activation: previous.activation + 1 }));
     setDrawerSessions(false);
     void window.scenix.activate(id);
   }
+
+  useEffect(() => {
+    if (!narrowSessions) setDrawerSessions(false);
+  }, [narrowSessions]);
 
   useEffect(() => {
     window.scenix.projects().then(setProjects, failure => setError(failure.message));
@@ -453,7 +484,9 @@ function App() {
       </nav>
       {projects.map(project => (
         <section key={project.id} className="project-pane" hidden={active !== project.id} aria-label={project.label}>
-          <Workspace workspaceId={project.id} sessionsOpen={sessionsOpen} toggleSessions={() => setSessionsOpen(!sessionsOpen)} />
+          <Workspace workspaceId={project.id} activation={active === project.id ? selection.activation : undefined}
+            narrowSessions={narrowSessions} sessionsOpen={sessionsOpen} toggleSessions={() => setSessionsOpen(!sessionsOpen)}
+            closeSessionDrawer={() => setDrawerSessions(false)} />
         </section>
       ))}
     </div>

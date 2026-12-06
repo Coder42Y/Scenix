@@ -140,7 +140,8 @@ button:disabled { opacity: .55; cursor: default; }
 .projects small { flex: none; color: var(--text-muted); font-size: 12px; }
 .projects [data-phase='running'] { color: var(--info); }
 .projects [data-phase='complete'] { color: var(--success); }
-.projects [data-phase='awaiting'] { color: var(--text); background: color-mix(in oklch, var(--warning) 20%, var(--surface)); padding: 0 4px; border-radius: 4px; }
+.projects [data-phase='awaiting'], .approval-indicator { color: var(--text); background: color-mix(in oklch, var(--warning) 20%, var(--surface)); padding: 0 4px; border-radius: 4px; }
+.approval-indicator { font-size: 11px; }
 .projects [data-phase='failed'], .error-text, [role='alert'] { color: var(--danger); }
 .workspace-body { position: relative; display: flex; flex: 1; min-height: 0; }
 .sessions-open .workspace-body { margin-left: var(--rail); }

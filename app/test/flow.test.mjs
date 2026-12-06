@@ -130,6 +130,7 @@ async function setup(t, onRequest = async (response, messages) => respond(respon
           SCENIX_PROVIDER: provider,
           SCENIX_MODEL: model,
           SCENIX_UNATTENDED_TEST: '1',
+          TMPDIR: profile,
           PATH: executablePath ? '/usr/bin:/bin:/usr/sbin:/sbin' : process.env.PATH,
         },
         timeout: 12000,
@@ -190,6 +191,121 @@ test('the workbench keeps the same composer across the drawer breakpoint and exp
   await runtime.getByText('fixture', { exact: false }).waitFor();
   assert.doesNotMatch(await runtime.innerText(), /Codex|Claude Code|Cursor|Antigravity/);
   assert.equal(rig.requests.length, 0);
+});
+
+test('the last selected overlay remains usable in the narrow workbench', { timeout: 25000 }, async t => {
+  const rig = await setup(t);
+  const page = await (await rig.launch()).firstWindow();
+  const chat = page.getByRole('region', { name: '对话栏' });
+  const privacy = page.getByRole('complementary', { name: '已发给模型的内容' });
+  const sessions = page.getByRole('navigation', { name: '会话' });
+  const openPrivacy = page.getByRole('button', { name: '已发给模型的内容' });
+  await page.setViewportSize({ width: 540, height: 750 });
+  await chat.waitFor({ state: 'hidden' });
+  await openPrivacy.click();
+  await privacy.waitFor();
+  await page.getByRole('button', { name: '对话', exact: true }).click();
+  await privacy.waitFor({ state: 'hidden', timeout: 3000 });
+  await chat.waitFor();
+  await openPrivacy.click();
+  await chat.waitFor({ state: 'hidden', timeout: 3000 });
+  await privacy.waitFor();
+  await page.getByRole('button', { name: '会话', exact: true }).click();
+  await privacy.waitFor({ state: 'hidden', timeout: 3000 });
+  await sessions.getByRole('button', { name: '新建项目' }).waitFor();
+  await openPrivacy.click();
+  await sessions.waitFor({ state: 'hidden', timeout: 3000 });
+  await privacy.waitFor();
+});
+
+async function createOrderChart(page, csv) {
+  await page.getByRole('main', { name: '工作台' }).getByLabel('导入 CSV').setInputFiles(csv);
+  await page.getByText('orders.csv', { exact: true }).waitFor({ timeout: 8000 });
+  const input = page.getByRole('textbox', { name: '问题' });
+  await input.fill('分析这份 CSV');
+  await input.press('Enter');
+  await page.getByText('按月统计订单', { exact: true }).waitFor({ timeout: 8000 });
+  await page.getByRole('status').waitFor({ state: 'hidden', timeout: 8000 });
+}
+
+test('a collapsed narrow chat exposes pending approval and opens it when returning to the project', { timeout: 35000 }, async t => {
+  const rig = await setup(t);
+  const folder = join(rig.profile, 'orders-project');
+  const csv = join(folder, 'orders.csv');
+  await mkdir(folder);
+  await writeFile(csv, 'month,region,orders\n1,north,10\n1,south,20\n');
+  const app = await rig.launch();
+  await app.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
+  }, folder);
+  const page = await app.firstWindow();
+  const nav = page.getByRole('navigation', { name: '会话' });
+  await nav.getByRole('button', { name: '新建项目' }).click();
+  await nav.getByRole('button', { name: /orders-project/ }).waitFor();
+  await createOrderChart(page, csv);
+  await page.setViewportSize({ width: 1040, height: 750 });
+  await page.getByRole('button', { name: '对话', exact: true }).click();
+  const input = page.getByRole('textbox', { name: '问题' });
+  await input.fill('导出仪表盘');
+  await input.press('Enter');
+  const approval = page.getByRole('group', { name: '操作审批' });
+  await approval.waitFor({ timeout: 8000 });
+  await page.getByRole('button', { name: '收起对话' }).click();
+  await approval.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: /对话.*待审批/ }).waitFor({ timeout: 3000 });
+  await nav.getByRole('button', { name: '当前会话', exact: true }).click();
+  await nav.getByRole('button', { name: /orders-project.*待审批/ }).click();
+  await approval.waitFor({ timeout: 3500 });
+  assert.deepEqual(await readdir(folder), ['orders.csv']);
+  await approval.getByRole('button', { name: '拒绝' }).press('Enter');
+  await approval.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: '对话', exact: true }).waitFor();
+  assert.deepEqual(await readdir(folder), ['orders.csv']);
+});
+
+test('a failed Canvas filter is visible with the chat closed and clears on retry', { timeout: 30000 }, async t => {
+  const rig = await setup(t);
+  const csv = join(rig.profile, 'orders.csv');
+  await writeFile(csv, 'month,region,orders\n1,north,10\n1,south,20\n');
+  const page = await (await rig.launch()).firstWindow();
+  await createOrderChart(page, csv);
+  await page.setViewportSize({ width: 1040, height: 750 });
+  await page.getByRole('button', { name: '对话', exact: true }).click();
+  await page.getByRole('button', { name: '展开到 Canvas' }).click();
+  const workbench = page.getByRole('main', { name: '工作台' });
+  const canvas = workbench.getByRole('complementary', { name: 'Canvas', exact: true });
+  const filter = canvas.getByRole('combobox', { name: 'region' });
+  const [csvDir] = (await readdir(rig.profile)).filter(name => name.startsWith('scenix-csv-'));
+  assert.ok(csvDir, 'the actual imported CSV database exists');
+  const db = join(rig.profile, csvDir, 'data.duckdb');
+  await rename(db, db + '.backup');
+  try {
+    await filter.selectOption({ label: 'north' });
+    await workbench.getByRole('alert').waitFor({ timeout: 4500 });
+    assert.equal(await page.getByRole('region', { name: '对话栏' }).isVisible(), false);
+  } finally {
+    await rename(db + '.backup', db);
+  }
+  await filter.selectOption({ label: 'south' });
+  await workbench.getByRole('alert').waitFor({ state: 'hidden', timeout: 4500 });
+  await canvas.locator('svg [aria-label*="数值: 20"]').waitFor({ timeout: 4500 });
+});
+
+test('chart axis labels follow the workbench theme without recreating the chart', { timeout: 23000 }, async t => {
+  const rig = await setup(t);
+  const csv = join(rig.profile, 'orders.csv');
+  await writeFile(csv, 'month,region,orders\n1,north,10\n1,south,20\n');
+  const page = await (await rig.launch()).firstWindow();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await createOrderChart(page, csv);
+  const svg = page.locator('[data-chart] svg');
+  const axis = svg.locator('.role-axis-label text').first();
+  const labelColor = () => axis.evaluate(node => getComputedStyle(node).fill);
+  const before = await labelColor();
+  const original = await svg.elementHandle();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  assert.notEqual(await labelColor(), before);
+  assert.equal(await original.evaluate(node => node === document.querySelector('[data-chart] svg')), true);
 });
 
 test('the Pi popover reports an explicitly selected subscription with no login as disconnected', { timeout: 25000 }, async t => {
@@ -407,9 +523,12 @@ test('project sessions are queued independently and approvals never grant trust 
   const page = await app.firstWindow();
   const nav = page.getByRole('navigation', { name: '会话' });
   const project = name => nav.getByRole('button', { name: new RegExp(name) });
+  // Exercise the composer keyboard shortcut; the other UI flows cover clicking
+  // Send. Repeated pointer stability waits otherwise dominate this hidden-window test.
   const send = async text => {
-    await page.getByRole('textbox', { name: '问题' }).fill(text);
-    await page.getByRole('button', { name: '发送' }).click();
+    const input = page.getByRole('textbox', { name: '问题' });
+    await input.fill(text);
+    await input.press('Enter');
   };
 
   for (const name of names) {

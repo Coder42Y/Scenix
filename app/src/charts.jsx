@@ -23,6 +23,16 @@ export const Chart = createBinderlessComponentImplementation(chartApi, function 
       tooltip: false,
       ast: true,
       expr: expressionInterpreter,
+      config: {
+        background: 'transparent',
+        axis: {
+          labelColor: 'var(--text-muted)', titleColor: 'var(--text)', gridColor: 'var(--border)',
+          domainColor: 'var(--text-muted)', tickColor: 'var(--text-muted)',
+        },
+        title: { color: 'var(--text)' },
+        legend: { labelColor: 'var(--text-muted)', titleColor: 'var(--text)' },
+        view: { stroke: 'var(--border)' },
+      },
     });
     pending.then(
       result => {

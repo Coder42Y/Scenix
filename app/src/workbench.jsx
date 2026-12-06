@@ -80,8 +80,8 @@ export function RuntimeControl({ workspaceId }) {
               <small>{status.model} · 思考{status.thinking === 'off' ? '关闭' : `：${status.thinking}`}</small>
             </div>
           ) : status?.state === 'loading' ? <p aria-live="polite">正在读取 Runtime 配置</p>
-            : status?.state === 'empty' ? <p>Pi 未连接。先在 Pi 中登录对应的订阅服务。</p>
-            : <p className="error-text">Pi 配置不可用。确认本机 Pi 登录及模型配置后，重新打开 Scenix。</p>}
+            : status?.state === 'empty' ? <p>Pi 未连接。先在 Pi 中登录订阅服务或配置 API key。</p>
+            : <p className="error-text">Pi 配置不可用。确认本机凭据及模型配置后，重新打开 Scenix。</p>}
         </section>
       )}
     </div>

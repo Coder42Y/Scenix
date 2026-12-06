@@ -29,7 +29,7 @@ test('subscriptions and API-key providers are listed with featured ones first', 
   assert.equal(new Set(apiKeys.map(item => item.id)).size, apiKeys.length);
 });
 
-async function bindingResult(t, provider, model, providers = {}) {
+async function bindingResult(t, provider, model, providers = {}, env = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'scenix-binding-test-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   await writeFile(join(directory, 'auth.json'), '{}');
@@ -39,12 +39,20 @@ async function bindingResult(t, provider, model, providers = {}) {
     import { loadModelBinding } from ${JSON.stringify(module.href)};
     const result = await loadModelBinding().then(({ model }) => ({ model: model.id }), error => ({ code: error.code }));
     console.log(JSON.stringify(result));
-  `], { env: { HOME: directory, PI_CODING_AGENT_DIR: directory, SCENIX_PROVIDER: provider, SCENIX_MODEL: model } });
+  `], { env: { HOME: directory, PI_CODING_AGENT_DIR: directory, SCENIX_PROVIDER: provider, SCENIX_MODEL: model, ...env } });
   return JSON.parse(stdout);
 }
 
 test('an explicitly selected Pi subscription without an OAuth login is not connected', async t => {
   assert.deepEqual(await bindingResult(t, 'openai-codex', 'gpt-5.6-luna'), { code: 'PI_NOT_CONFIGURED' });
+});
+
+test('an explicitly selected built-in API-key provider without authorization is not connected', async t => {
+  assert.deepEqual(await bindingResult(t, 'openai', 'gpt-5.4'), { code: 'PI_NOT_CONFIGURED' });
+});
+
+test('an explicitly selected built-in API-key provider can use its configured credential', async t => {
+  assert.deepEqual(await bindingResult(t, 'openai', 'gpt-5.4', {}, { OPENAI_API_KEY: 'fixture-key' }), { model: 'gpt-5.4' });
 });
 
 test('an explicitly selected loopback provider does not need a subscription login', async t => {
