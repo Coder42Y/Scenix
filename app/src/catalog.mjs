@@ -59,7 +59,7 @@ export function dashboardTree(query, options, title) {
         data: { name: chartDatasetName },
         width: 'container',
         height: 225,
-        mark: { type: 'bar', color: '#376b58' },
+        mark: { type: 'bar', color: 'var(--c1)' },
         encoding: {
           x: { field: 'label', type: 'ordinal', title: query.granularity ? `${query.dimension}（按${granularityNames[query.granularity]}）` : query.dimension, sort: null },
           y: { field: 'value', type: 'quantitative', title: '数值' },
