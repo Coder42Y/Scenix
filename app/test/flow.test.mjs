@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readdir, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { access, mkdtemp, mkdir, readdir, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -116,7 +117,7 @@ async function setup(t, onRequest = async (response, messages) => respond(respon
     profile,
     requests,
     close,
-    async launch({ provider = 'fixture', model = 'fixture' } = {}) {
+    async launch({ provider = 'fixture', model = 'fixture', controlled = false } = {}) {
       const executablePath = process.env.SCENIX_TEST_EXECUTABLE;
       const args = ['--user-data-dir=' + join(profile, 'electron')];
       if (!executablePath) args.unshift(appDir);
@@ -130,6 +131,7 @@ async function setup(t, onRequest = async (response, messages) => respond(respon
           SCENIX_PROVIDER: provider,
           SCENIX_MODEL: model,
           SCENIX_UNATTENDED_TEST: '1',
+          SCENIX_TEST_CONTROLLED_RUNTIME: controlled ? '1' : '0',
           TMPDIR: profile,
           PATH: executablePath ? '/usr/bin:/bin:/usr/sbin:/sbin' : process.env.PATH,
         },
@@ -160,7 +162,7 @@ test('the workbench keeps the same composer across the drawer breakpoint and exp
   const page = await app.firstWindow();
   const draft = page.getByRole('textbox', { name: '问题' });
   const chat = page.getByRole('button', { name: '对话', exact: true });
-  const sessions = page.getByRole('button', { name: '会话', exact: true });
+  const sessions = page.getByRole('button', { name: /^(展开|收起)会话列表$/ });
   const workbench = page.getByRole('main', { name: '工作台' });
   await workbench.getByRole('heading', { name: '拖入 CSV 或 Excel' }).waitFor();
   const invalid = join(rig.profile, 'invalid.txt');
@@ -174,12 +176,27 @@ test('the workbench keeps the same composer across the drawer breakpoint and exp
   await chat.click();
   assert.equal(await draft.inputValue(), '保留这段草稿');
   assert.equal(await original.evaluate(node => node === document.querySelector('textarea[aria-label="问题"]')), true);
-  await page.setViewportSize({ width: 700, height: 750 });
   const navigation = page.getByRole('navigation', { name: '会话' });
+  await page.setViewportSize({ width: 721, height: 750 });
+  await navigation.waitFor();
+  await page.setViewportSize({ width: 720, height: 750 });
   await navigation.waitFor({ state: 'hidden' });
   await sessions.click();
-  await navigation.getByRole('button', { name: '新建项目' }).waitFor();
+  const current = navigation.getByRole('button', { name: '当前会话' });
+  await current.waitFor();
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-current') === 'true');
+  assert.equal((await navigation.boundingBox()).width, 220);
+  await page.keyboard.press('Escape');
+  await navigation.waitFor({ state: 'hidden' });
+  assert.equal(await sessions.evaluate(button => document.activeElement === button), true);
+  assert.equal(await sessions.getAttribute('aria-label'), '展开会话列表');
   await sessions.click();
+  assert.equal(await sessions.getAttribute('aria-label'), '收起会话列表');
+  await page.mouse.click(400, 220);
+  await navigation.waitFor({ state: 'hidden' });
+  assert.equal(await sessions.evaluate(button => document.activeElement === button), true);
+  await page.setViewportSize({ width: 721, height: 750 });
+  await navigation.waitFor();
   await page.setViewportSize({ width: 1101, height: 750 });
   await draft.waitFor();
   assert.equal(await draft.inputValue(), '保留这段草稿');
@@ -189,7 +206,19 @@ test('the workbench keeps the same composer across the drawer breakpoint and exp
   await page.getByRole('button', { name: 'Pi', exact: false }).click();
   const runtime = page.getByRole('dialog', { name: 'Runtime' });
   await runtime.getByText('fixture', { exact: false }).waitFor();
-  assert.doesNotMatch(await runtime.innerText(), /Codex|Claude Code|Cursor|Antigravity/);
+  assert.doesNotMatch(await runtime.innerText(), /Claude Code|Cursor|Antigravity/);
+  assert.equal(await runtime.getByRole('button', { name: /Codex.*不可用/ }).isDisabled(), true);
+  const bindings = await page.evaluate(async () => {
+    const status = await window.scenix.request('local', { kind: 'runtime-status' });
+    return window.scenix.request('local', { kind: 'runtime-select', runtimeId: 'codex', expectedRevision: status.revision });
+  });
+  assert.equal(bindings.outcome, 'unavailable');
+  assert.equal(bindings.snapshot.selectedRuntimeId, 'pi');
+  const inactiveFixture = await page.evaluate(async () => {
+    const status = await window.scenix.request('local', { kind: 'runtime-status' });
+    return window.scenix.request('local', { kind: 'runtime-select', runtimeId: 'fixture-cli', expectedRevision: status.revision });
+  });
+  assert.equal(inactiveFixture.outcome, 'unavailable');
   assert.equal(rig.requests.length, 0);
 });
 
@@ -210,7 +239,7 @@ test('the last selected overlay remains usable in the narrow workbench', { timeo
   await openPrivacy.click();
   await chat.waitFor({ state: 'hidden', timeout: 3000 });
   await privacy.waitFor();
-  await page.getByRole('button', { name: '会话', exact: true }).click();
+  await page.getByRole('button', { name: '展开会话列表', exact: true }).click();
   await privacy.waitFor({ state: 'hidden', timeout: 3000 });
   await sessions.getByRole('button', { name: '新建项目' }).waitFor();
   await openPrivacy.click();
@@ -263,6 +292,177 @@ test('a collapsed narrow chat exposes pending approval and opens it when returni
   assert.deepEqual(await readdir(folder), ['orders.csv']);
 });
 
+async function chooseFixtureRuntime(page, selected = 'Pi') {
+  const chip = page.getByRole('button', { name: `${selected} Runtime`, exact: true });
+  if (await chip.getAttribute('aria-expanded') !== 'true') await chip.click();
+  await page.getByRole('dialog', { name: 'Runtime' }).getByRole('button', { name: /Fixture CLI/ }).click();
+}
+
+// The fixture adapter is deliberately absent from packaged builds.
+const unpackagedOnly = Boolean(process.env.SCENIX_TEST_EXECUTABLE);
+
+test('controlled Runtime traverses Main approval, notification, deferred selection and CLI evidence',
+  { timeout: 55000, skip: unpackagedOnly }, async t => {
+    const exportStarted = Promise.withResolvers();
+    const releaseExport = Promise.withResolvers();
+    let held = false;
+    const rig = await setup(t, async (response, messages) => {
+      const call = fixture(messages);
+      if (!held && call?.function.name === 'export_dashboard_csv') {
+        held = true;
+        exportStarted.resolve();
+        await releaseExport.promise;
+      }
+      respond(response, call);
+    });
+    const folder = join(rig.profile, 'controlled-project');
+    const csv = join(folder, 'orders.csv');
+    await mkdir(folder);
+    await writeFile(csv, 'month,region,orders\n1,north,10\n1,south,20\n');
+    const app = await rig.launch({ controlled: true });
+    await app.evaluate(({ dialog }, path) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
+    }, folder);
+    const page = await app.firstWindow();
+    const nav = page.getByRole('navigation', { name: '会话' });
+    const project = nav.getByRole('button', { name: /controlled-project/ });
+    const input = page.getByRole('textbox', { name: '问题' });
+    const approval = page.getByRole('group', { name: '操作审批' });
+    const inspector = page.getByRole('complementary', { name: '已发给模型的内容' });
+    const cliCount = () => app.evaluate(() => globalThis.__scenixTestRuntime.count());
+    await nav.getByRole('button', { name: '新建项目' }).click();
+    await project.waitFor();
+    await createOrderChart(page, csv);
+
+    await input.fill('导出仪表盘');
+    await input.press('Enter');
+    await exportStarted.promise;
+    await nav.getByRole('button', { name: '当前会话', exact: true }).click();
+    await page.evaluate(() => window.scenix.activate('local'));
+    releaseExport.resolve();
+    await nav.getByRole('button', { name: /controlled-project.*待审批/ }).waitFor();
+    const beforeClick = rig.requests.length;
+    assert.equal(await app.evaluate(() => globalThis.__scenixTestRuntime.clickNotification('controlled-project', 'awaiting')), true);
+    await approval.waitFor();
+    assert.equal(rig.requests.length, beforeClick);
+    assert.equal(await cliCount(), 0);
+    assert.deepEqual(await readdir(folder), ['orders.csv']);
+
+    await chooseFixtureRuntime(page);
+    await page.getByRole('dialog', { name: 'Runtime' }).getByText(/正在使用 Pi／本轮完成后切换到 Fixture CLI/).waitFor();
+    await input.fill('保留这条草稿');
+    await app.evaluate(() => globalThis.__scenixTestRuntime.setAvailable(false));
+    await approval.getByRole('button', { name: '允许一次' }).click();
+    const confirm = page.getByRole('button', { name: '确认继续使用 Pi' });
+    await confirm.waitFor();
+    assert.equal(await input.inputValue(), '保留这条草稿');
+    assert.equal(await page.getByRole('button', { name: '发送', exact: true }).isDisabled(), true);
+    const beforeConfirm = rig.requests.length;
+    await confirm.click();
+    await confirm.waitFor({ state: 'hidden' });
+    assert.equal(await input.inputValue(), '保留这条草稿');
+    assert.equal(rig.requests.length, beforeConfirm);
+    assert.equal(await cliCount(), 0);
+
+    await app.evaluate(() => globalThis.__scenixTestRuntime.setAvailable(true));
+    await input.fill('导出仪表盘');
+    await input.press('Enter');
+    await approval.waitFor();
+    await chooseFixtureRuntime(page);
+    await page.getByRole('dialog', { name: 'Runtime' }).getByText(/本轮完成后切换到 Fixture CLI/).waitFor();
+    assert.equal(await cliCount(), 0);
+    await approval.getByRole('button', { name: '拒绝' }).click();
+    await page.getByRole('button', { name: 'Fixture CLI Runtime' }).waitFor();
+    assert.equal(await cliCount(), 0);
+    const beforeCli = rig.requests.length;
+    await page.getByRole('button', { name: '已发给模型的内容' }).click();
+    await inspector.getByText(/切换至 Fixture CLI 后尚未发出首轮请求/).waitFor();
+    await inspector.getByText('下面是上一轮 · Pi').waitFor();
+    await input.fill('沿用当前查询');
+    await input.press('Enter');
+    await inspector.getByText('App 已交给 CLI · 已记录').waitFor();
+    await inspector.getByText('Provider 请求正文：未验证').waitFor();
+    await inspector.getByText('Provider 响应正文：未验证').waitFor();
+    await inspector.getByText('HTTP 状态：未验证').waitFor();
+    assert.equal((await inspector.boundingBox()).width, 380);
+    assert.equal(await inspector.getByText(/尚未发出首轮请求/).count(), 0);
+    const captured = JSON.parse(await inspector.locator('pre').innerText());
+    assert.equal(captured.handoff.canvas.dimension, 'month');
+    assert.deepEqual(captured.handoff.turns, [{ completed: 'updated-canvas' }]);
+    assert.doesNotMatch(JSON.stringify(captured), /analysisKey|stamp|orders\.csv/);
+    await page.getByText('Fixture CLI 已处理。', { exact: true }).waitFor();
+    assert.equal(await cliCount(), 1);
+    assert.equal(rig.requests.length, beforeCli);
+  });
+
+test('a cold-saved Canvas handoff verifies schema and omits facts after same-path data replacement',
+  { timeout: 45000, skip: unpackagedOnly }, async t => {
+    const rig = await setup(t);
+    const csv = join(rig.profile, 'orders.csv');
+    await writeFile(csv, 'month,region,orders\n1,north,10\n1,south,20\n');
+    let page = await (await rig.launch({ controlled: true })).firstWindow();
+    await createOrderChart(page, csv);
+    await page.getByRole('button', { name: '展开到 Canvas' }).click();
+    const canvas = page.getByRole('complementary', { name: 'Canvas' });
+    await canvas.getByRole('button', { name: '保存' }).click();
+    await canvas.getByText('已保存').waitFor();
+    await rig.close();
+    // Same name, same column names, different data. Old facts are not relevant.
+    await writeFile(csv, 'month,region,orders\n1,north,40\n1,south,50\n');
+    page = await (await rig.launch({ controlled: true })).firstWindow();
+    await page.getByRole('button', { name: '打开已保存的 Canvas' }).click();
+    await chooseFixtureRuntime(page);
+    await page.getByRole('button', { name: 'Fixture CLI Runtime' }).waitFor();
+    const before = rig.requests.length;
+    await page.getByRole('button', { name: '已发给模型的内容' }).click();
+    const input = page.getByRole('textbox', { name: '问题' });
+    await input.fill('继续此 Canvas');
+    await input.press('Enter');
+    const pre = page.getByRole('complementary', { name: '已发给模型的内容' }).locator('pre');
+    await pre.waitFor();
+    const { handoff } = JSON.parse(await pre.innerText());
+    assert.deepEqual(handoff, { version: 1, canvas: { dimension: 'month', metric: 'orders', filterColumn: 'region' } });
+    await page.getByText('Fixture CLI 已处理。', { exact: true }).waitFor();
+    assert.equal(rig.requests.length, before);
+  });
+
+test('incompatible same-path data does not turn a saved Canvas SUM into COUNT on handoff',
+  { timeout: 45000, skip: unpackagedOnly }, async t => {
+    const rig = await setup(t);
+    const csv = join(rig.profile, 'orders.csv');
+    await writeFile(csv, 'month,region,orders\n1,north,10\n1,south,20\n');
+    let page = await (await rig.launch({ controlled: true })).firstWindow();
+    await createOrderChart(page, csv);
+    await page.getByRole('button', { name: '展开到 Canvas' }).click();
+    const saved = page.getByRole('complementary', { name: 'Canvas' });
+    await saved.getByRole('button', { name: '保存' }).click();
+    await saved.getByText('已保存').waitFor();
+    await rig.close();
+
+    // A valid COUNT by month is still possible, but the saved SUM uses orders.
+    await writeFile(csv, 'month,region\n1,north\n1,south\n');
+    const app = await rig.launch({ controlled: true });
+    page = await app.firstWindow();
+    await page.getByRole('button', { name: '打开已保存的 Canvas' }).click();
+    const canvas = page.getByRole('complementary', { name: 'Canvas' });
+    const chart = canvas.locator('svg [aria-label*="数值: 30"]');
+    await chart.waitFor();
+    await chooseFixtureRuntime(page);
+    await page.getByRole('button', { name: 'Fixture CLI Runtime' }).waitFor();
+    const before = rig.requests.length;
+    await page.getByRole('button', { name: '已发给模型的内容' }).click();
+    const input = page.getByRole('textbox', { name: '问题' });
+    await input.fill('继续此 Canvas');
+    await input.press('Enter');
+    await page.getByText(/未更改 Canvas。请确认要使用的列和汇总方式/).waitFor();
+    const received = page.getByRole('complementary', { name: '已发给模型的内容' }).locator('pre');
+    assert.deepEqual(JSON.parse(await received.innerText()).handoff, { version: 1 });
+    assert.equal(await app.evaluate(() => globalThis.__scenixTestRuntime.count()), 1);
+    assert.equal(rig.requests.length, before);
+    assert.equal(await chart.isVisible(), true);
+    assert.equal(await canvas.getByText('Unexpected COUNT').count(), 0);
+  });
+
 test('a failed Canvas filter is visible with the chat closed and clears on retry', { timeout: 30000 }, async t => {
   const rig = await setup(t);
   const csv = join(rig.profile, 'orders.csv');
@@ -309,15 +509,53 @@ test('chart axis labels follow the workbench theme without recreating the chart'
 });
 
 test('the Pi popover reports an explicitly selected subscription with no login as disconnected', { timeout: 25000 }, async t => {
-  const rig = await setup(t);
-  await writeFile(join(rig.profile, 'auth.json'), '{}');
-  const app = await rig.launch({ provider: 'openai-codex', model: 'gpt-5.6-luna' });
+  async function assertDisconnected(page) {
+    await page.getByRole('button', { name: 'Pi Runtime' }).click();
+    const runtime = page.getByRole('dialog', { name: 'Runtime' });
+    await runtime.getByText(/Pi 未连接/).waitFor({ timeout: 5000 });
+    assert.doesNotMatch(await runtime.innerText(), /当前使用/);
+  }
+  if (process.platform !== 'linux') {
+    const rig = await setup(t);
+    await writeFile(join(rig.profile, 'auth.json'), '{}');
+    const app = await rig.launch({ provider: 'openai-codex', model: 'gpt-5.6-luna' });
+    await assertDisconnected(await app.firstWindow());
+    assert.equal(rig.requests.length, 0);
+    return;
+  }
+
+  // This test must not launch via the regular fixture-only wrapper. Set the raw
+  // installation explicitly if using that wrapper for the rest of the suite.
+  const executable = process.env.SCENIX_SUBSCRIPTION_ELECTRON ?? join(appDir, 'node_modules/electron/dist/electron');
+  await access(executable, constants.X_OK).catch(() => {
+    throw new Error('Unlinked subscription test requires a raw Electron binary in node_modules or SCENIX_SUBSCRIPTION_ELECTRON.');
+  });
+  const profile = await mkdtemp(join(tmpdir(), 'scenix-unlinked-'));
+  let app;
+  t.after(async () => {
+    try { await app?.close(); }
+    finally { await rm(profile, { recursive: true, force: true }); }
+  });
+  app = await electron.launch({
+    cwd: appDir,
+    executablePath: fileURLToPath(new URL('./launch-unlinked-subscription.py', import.meta.url)),
+    args: [appDir, `--user-data-dir=${join(profile, 'electron')}`, '--remote-debugging-address=127.0.0.1', '--disable-background-networking'],
+    env: {
+      ...(process.env.DISPLAY && { DISPLAY: process.env.DISPLAY }),
+      ...(process.env.XAUTHORITY && { XAUTHORITY: process.env.XAUTHORITY }),
+      SCENIX_SUBSCRIPTION_ELECTRON: executable,
+      SCENIX_SUBSCRIPTION_PROFILE: profile,
+    },
+    timeout: 12000,
+  });
   const page = await app.firstWindow();
-  await page.getByRole('button', { name: 'Pi Runtime' }).click();
-  const runtime = page.getByRole('dialog', { name: 'Runtime' });
-  await runtime.getByText(/Pi 未连接/).waitFor({ timeout: 5000 });
-  assert.doesNotMatch(await runtime.innerText(), /当前使用/);
-  assert.equal(rig.requests.length, 0);
+  const network = [];
+  page.on('request', request => { if (/^https?:/.test(request.url())) network.push(request.url()); });
+  await assertDisconnected(page);
+  const status = await page.evaluate(() => window.scenix.request('local', { kind: 'restore' }));
+  assert.equal(status.runtime.options.find(item => item.id === 'pi').state, 'empty');
+  assert.equal(status.evidence, undefined);
+  assert.deepEqual(network, []);
 });
 
 test('a failed sample-setting write is visible in the privacy inspector while chat is closed', { timeout: 45000 }, async t => {

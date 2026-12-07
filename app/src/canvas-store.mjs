@@ -18,11 +18,15 @@ export const dashboardQuery = z.object({
   message: '筛选列不能和分组列相同，请换一列或不加筛选。',
   path: ['filterColumn'],
 });
+export const sourceReference = z.object({
+  name: z.string(), path: z.string(), rowCount: z.number().int().nonnegative(),
+  stamp: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+});
 const documentSchema = z.object({
   format: z.literal(1),
   layout: canvasLayout,
   query: dashboardQuery,
-  source: z.object({ name: z.string(), path: z.string(), rowCount: z.number().int().nonnegative() }),
+  source: sourceReference,
   tree: UpdateComponentsMessageSchema.refine(message => (
     message.version === version && message.updateComponents.surfaceId === dashboardId
   )),

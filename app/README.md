@@ -17,6 +17,16 @@ SCENIX_PROVIDER=openai-codex SCENIX_MODEL=gpt-6.2-sol npm start
 
 `npm test` 使用临时 CSV、临时项目和回环模型服务。Electron 窗口保持隐藏并关闭前台焦点、唤醒锁和系统通知。在 Linux 需要虚拟显示时可运行 `xvfb-run -a -s '-screen 0 1440x1000x24' npm test`。
 
+### Linux：定向验收未登录订阅
+
+```sh
+SCENIX_SUBSCRIPTION_ELECTRON=/path/to/raw/electron xvfb-run -a npm run test:subscription-unlinked
+```
+
+`SCENIX_SUBSCRIPTION_ELECTRON` 指向获准的原始 Electron ELF；未设置时使用 `node_modules/electron/dist/electron`，不触发下载。它与供其余套件使用的 `SCENIX_TEST_EXECUTABLE` 分开，两者不可互换。此入口要求 Linux arm64/x64、`/usr/bin/python3`、Landlock ABI ≥4 和 `libseccomp.so.2`。它用新建的空 HOME/Pi/XDG 目录启动，不继承账号或代理变量；内核拒绝出站 TCP、UDP 和其他 IP socket，只保留本地 X11/IPC 与 Playwright 所需的入站回环监听。不满足隔离条件就退出，不回退到普通 launcher。定向看到「Pi 未连接」并验证无请求记录后，再带上同一个 `SCENIX_SUBSCRIPTION_ELECTRON` 复跑原 Xvfb 全套。
+
+源码窗口套件有三条受控 Runtime 用例，覆盖审批结算后切换、通知只定位、CLI 证据及重启后验证 Canvas 来源和查询兼容性。同路径替换数据后，缺列或类型不兼容的 Canvas 不会被交接或改写为计数。它们仅在未打包、显式启用的无人值守回环 fixture 中注册测试 Runtime；打包版不包含测试 adapter，也不因此开放 Codex。
+
 ### 原生窗口检查：主工作台（约 20 分钟）
 
 使用获准的现有 Pi 配置运行 `npm start`。以下步骤不使用设计稿网页：

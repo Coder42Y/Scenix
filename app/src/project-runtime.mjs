@@ -26,8 +26,9 @@ export function createRunQueue(limit) {
   };
 }
 
-export function createPermissions({ path, publish }) {
+export function createPermissions({ path, publish, current = () => true }) {
   let approval;
+  let closed = false;
   async function trusted() {
     try {
       return (await readFile(path, 'utf8')) === 'allow-all';
@@ -39,22 +40,33 @@ export function createPermissions({ path, publish }) {
 
   return {
     trusted,
-    async request(summary) {
-      if (await trusted()) return;
+    get pending() { return Number(Boolean(approval)); },
+    async request(summary, owner) {
+      const allowed = await trusted();
+      if (closed || !current(owner) || approval) throw new Error('这项操作已结束或已有待处理审批。');
+      if (allowed) return;
       const id = randomUUID();
       const decision = Promise.withResolvers();
-      approval = { id, decision };
+      approval = { id, decision, owner, deciding: false };
       publish({ type: 'approval', approval: { id, summary } });
       publish({ type: 'phase', phase: 'awaiting' });
       await decision.promise;
     },
     async decide({ id, choice }) {
-      if (!approval || approval.id !== id) throw new Error('这项操作已结束。');
-      if (choice === 'always') {
-        await writeFile(path, 'allow-all', { mode: 0o600 });
-        publish({ type: 'trust', enabled: true });
+      const entry = approval;
+      if (!entry || entry.id !== id || !current(entry.owner) || entry.deciding) throw new Error('这项操作已结束或正在结算。');
+      entry.deciding = true;
+      try {
+        if (choice === 'always') {
+          await writeFile(path, 'allow-all', { mode: 0o600 });
+          if (closed || approval !== entry) return;
+          publish({ type: 'trust', enabled: true });
+        }
+      } catch (error) {
+        entry.deciding = false;
+        throw error;
       }
-      const { decision } = approval;
+      const { decision } = entry;
       approval = undefined;
       publish({ type: 'approval', approval: null });
       publish({ type: 'phase', phase: 'running' });
@@ -66,7 +78,9 @@ export function createPermissions({ path, publish }) {
       publish({ type: 'trust', enabled: false });
     },
     close() {
+      closed = true;
       approval?.decision.reject(new Error('会话已关闭。'));
+      approval = undefined;
     },
   };
 }

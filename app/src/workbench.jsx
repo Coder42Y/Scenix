@@ -25,21 +25,27 @@ export function useMedia(query) {
   return matches;
 }
 
-export function RuntimeControl({ workspaceId }) {
+export const runtimeName = id => ({ pi: 'Pi', codex: 'Codex', 'fixture-cli': 'Fixture CLI' })[id] ?? id;
+
+export function RuntimeControl({ status, refresh, select, drawerOpen }) {
   const [open, setOpen] = useState(false);
-  const [status, setStatus] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
   const trigger = useRef(null);
   const anchor = useRef(null);
   const popupId = useId();
 
-  async function readStatus() {
-    setStatus({ state: 'loading' });
-    try {
-      setStatus(await window.scenix.request(workspaceId, { kind: 'pi-status' }) ?? { state: 'empty' });
-    } catch {
-      setStatus({ state: 'error' });
-    }
+  const selected = runtimeName(status?.selectedRuntimeId ?? 'pi');
+  const option = status?.options?.find(item => item.id === status.selectedRuntimeId);
+  async function operation(fn) {
+    setLoading(true);
+    setError('');
+    try { await fn(); }
+    catch (failure) { setError(failure.message); }
+    finally { setLoading(false); }
   }
+
+  useEffect(() => { if (drawerOpen) setOpen(false); }, [drawerOpen]);
 
   useEffect(() => {
     if (!open) return;
@@ -58,12 +64,13 @@ export function RuntimeControl({ workspaceId }) {
         trigger.current?.focus();
       }
     }}>
-      <button type="button" ref={trigger} className="runtime-chip" aria-label="Pi Runtime" aria-haspopup="dialog"
+      <button type="button" ref={trigger} className="runtime-chip" aria-label={`${selected} Runtime`} aria-haspopup="dialog"
         aria-expanded={open} aria-controls={open ? popupId : undefined} onClick={() => {
           setOpen(!open);
-          if (!open && status?.state !== 'loading') void readStatus();
+          if (!open) void operation(refresh);
         }}>
-        Pi {status?.state === 'ready' && <small>{status.model}</small>} <Icon name="chevron" />
+        {selected} {status?.recovery ? <span>未切换</span> : status?.pendingRuntimeId ? <span>待切换</span>
+          : option?.state === 'ready' && <small>{option.model}</small>} <Icon name="chevron" />
       </button>
       {open && (
         <section id={popupId} className="runtime-popover" role="dialog" aria-label="Runtime">
@@ -74,14 +81,21 @@ export function RuntimeControl({ workspaceId }) {
               trigger.current?.focus();
             }}>收起</button>
           </div>
-          {status?.state === 'ready' ? (
-            <div className="runtime-current">
-              <div><strong>Pi</strong><span>内置 Runtime · 当前使用</span></div><Icon name="check" />
-              <small>{status.model} · 思考{status.thinking === 'off' ? '关闭' : `：${status.thinking}`}</small>
-            </div>
-          ) : status?.state === 'loading' ? <p aria-live="polite">正在读取 Runtime 配置</p>
-            : status?.state === 'empty' ? <p>Pi 未连接。先在 Pi 中登录订阅服务或配置 API key。</p>
-            : <p className="error-text">Pi 配置不可用。确认本机凭据及模型配置后，重新打开 Scenix。</p>}
+          {status?.options?.map(item => (
+            <button key={item.id} type="button" className={item.id === status.selectedRuntimeId ? 'runtime-current' : 'secondary runtime-option'}
+              aria-pressed={item.id === status.selectedRuntimeId} disabled={loading || !item.available || status.blocked}
+              onClick={() => void operation(() => select(item.id))}>
+              <span><strong>{item.label}</strong>{!item.available ? ' · 不可用' : item.id === status.selectedRuntimeId
+                ? ' · 当前使用' : status.pendingRuntimeId === item.id ? ' · 本轮完成后切换' : ''}</span>
+              {item.available && item.id === status.selectedRuntimeId && <Icon name="check" />}
+              {item.model && <small>{item.model} · 思考{item.thinking === 'off' ? '关闭' : `：${item.thinking}`}</small>}
+            </button>
+          ))}
+          {loading && !status?.options && <p aria-live="polite">正在读取 Runtime 配置</p>}
+          {option?.state === 'empty' && <p>Pi 未连接。先在 Pi 中登录订阅服务或配置 API key。</p>}
+          {option?.state === 'error' && <p className="error-text">Pi 配置不可用。确认本机凭据及模型配置后，重新打开 Scenix。</p>}
+          {status?.pendingRuntimeId && <p>正在使用 {selected}／本轮完成后切换到 {runtimeName(status.pendingRuntimeId)}。{status.phase === 'awaiting' && '切换不会打断或代替审批。'}</p>}
+          {error && <p role="alert">{error}</p>}
         </section>
       )}
     </div>
@@ -101,9 +115,14 @@ export function DataPicker({ label, children, accept, disabled, onPick }) {
   );
 }
 
-export function PrivacyInspector({ id, close, samples, updateSamples, sampleError, busy, restored, request }) {
-  const state = request?.failed || request?.status >= 400 ? 'error'
-    : !request ? 'empty' : request.status === null ? 'loading' : 'ready';
+export function PrivacyInspector({ id, close, samples, updateSamples, sampleError, busy, restored, observation, runtime }) {
+  const requests = observation?.requests ?? [];
+  const cli = requests.filter(item => item.kind === 'cli');
+  const provider = requests.filter(item => item.kind === 'provider');
+  const request = provider.at(-1);
+  const previous = Boolean(observation && runtime && observation.bindingEpoch !== runtime.bindingEpoch);
+  const firstNotSent = runtime?.awaitingFirstPrompt && (!observation || previous);
+  const state = request?.status >= 400 ? 'error' : !request ? 'empty' : request.status === null ? 'loading' : 'ready';
   return (
     <aside id={id} className="request-inspector" aria-label="已发给模型的内容">
       <header className="panel-heading">
@@ -119,13 +138,30 @@ export function PrivacyInspector({ id, close, samples, updateSamples, sampleErro
         </label>
         {sampleError && <p id={`${id}-sample-error`} className="sample-error" role="alert">{sampleError}</p>}
       </div>
-      <p className={`inspector-note ${state === 'error' ? 'error-text' : ''}`} aria-live="polite">
-        {state === 'empty' ? '本次打开应用后暂无模型请求'
-          : state === 'loading' ? '等待服务返回'
-          : request.status !== null ? `最近一条请求 · HTTP ${request.status}` : '未收到模型服务响应'}
-      </p>
-      <textarea aria-label="请求内容" spellCheck={false} readOnly value={request?.body ?? ''}
-        placeholder="发出第一个问题后，这里会显示请求体。" />
+      <div className={`inspector-note ${state === 'error' ? 'error-text' : ''}`} aria-live="polite">
+        {firstNotSent && <p>切换至 {runtimeName(runtime.selectedRuntimeId)} 后尚未发出首轮请求。</p>}
+        {observation && <p>{previous ? '下面是上一轮' : '本轮'} · {runtimeName(observation.runtimeId)}</p>}
+        {!cli.length && <p>{state === 'empty' ? '本次打开应用后暂无模型请求'
+          : state === 'loading' ? '已观察出站请求体 · 服务响应未验证'
+          : `最近一条请求 · HTTP ${request.status}`}</p>}
+      </div>
+      <div className="inspector-requests">
+        {cli.length > 0 && <details open><summary>App 已交给 CLI · 已记录</summary>
+          <p>仅记录 CLI 实收，不代表模型收到。</p>
+          {cli.map(item => <pre key={item.requestId}>{item.body}</pre>)}
+        </details>}
+        {cli.length > 0 && <details open><summary>Provider 请求／响应 · {provider.length ? '部分已观测' : '未验证'}</summary>
+          <p>Provider 请求正文：{request?.body ? '已观测' : '未验证'}</p>
+          <p>Provider 响应正文：未验证</p>
+          <p>HTTP 状态：{request?.status != null ? `HTTP ${request.status}` : '未验证'}</p>
+        </details>}
+        {(!cli.length || provider.length > 0) && <textarea aria-label="请求内容" spellCheck={false} readOnly value={request?.body ?? ''}
+          placeholder="发出第一个问题后，这里会显示请求体。" />}
+        {provider.slice(0, -1).map((item, index) => <details key={item.requestId}>
+          <summary>同轮第 {index + 1} 条请求 · {item.status === null ? '响应未验证' : `HTTP ${item.status}`}</summary>
+          <pre>{item.body}</pre>
+        </details>)}
+      </div>
     </aside>
   );
 }

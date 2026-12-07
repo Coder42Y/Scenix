@@ -4,7 +4,7 @@ import { A2uiSurface } from '@a2ui/react';
 import { MessageProcessor } from '@a2ui/web_core/v0_9';
 import { Chart, Filter, FilterContext } from './charts.jsx';
 import { dashboardId, makeCatalog } from './catalog.mjs';
-import { DataPicker, Icon, PrivacyInspector, RuntimeControl, useMedia } from './workbench.jsx';
+import { DataPicker, Icon, PrivacyInspector, RuntimeControl, runtimeName, useMedia } from './workbench.jsx';
 import './styles.css';
 
 const dataFiles = '.csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -25,7 +25,40 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
   const [restored, setRestored] = useState(false);
   const [samples, setSamples] = useState(true);
   const [sampleError, setSampleError] = useState('');
-  const [providerRequest, setProviderRequest] = useState(null);
+  const [observation, setObservation] = useState(null);
+  const [runtime, setRuntime] = useState(null);
+  const composer = useRef(null);
+
+  function applyRuntime(snapshot) {
+    setRuntime(previous => previous && previous.revision > snapshot.revision
+      ? (snapshot.options && !previous.options ? { ...previous, options: snapshot.options } : previous)
+      : { ...previous, ...snapshot });
+  }
+
+  async function refreshRuntime() {
+    applyRuntime(await window.scenix.request(workspaceId, { kind: 'runtime-status' }));
+  }
+
+  async function selectRuntime(runtimeId) {
+    const { outcome, snapshot } = await window.scenix.request(workspaceId, {
+      kind: 'runtime-select', runtimeId, expectedRevision: runtime.revision,
+    });
+    applyRuntime(snapshot);
+    if (outcome === 'conflict') throw new Error('Runtime 状态已更新，请重新选择。');
+    if (outcome === 'unavailable') throw new Error('目标 Runtime 当前不可用。');
+  }
+
+  async function confirmRuntime() {
+    try {
+      const { outcome, snapshot } = await window.scenix.request(workspaceId, {
+        kind: 'runtime-confirm', expectedRevision: runtime.revision,
+      });
+      applyRuntime(snapshot);
+      if (outcome === 'conflict') throw new Error('Runtime 状态已更新，请重新确认。');
+      setError('');
+      composer.current?.focus();
+    } catch (failure) { setError(failure.message); }
+  }
   const [turns, setTurns] = useState([]);
   const [dataset, setDataset] = useState(null);
   const [surfaces, setSurfaces] = useState([]);
@@ -59,26 +92,19 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
     }
   }
 
-  function send(input, label) {
+  function send(input) {
     return execute('正在回复', async () => {
       const turnId = crypto.randomUUID();
-      setTurns(items => [...items, { id: turnId, question: label, answer: '' }]);
-      try {
-        await window.scenix.request(workspaceId, { ...input, turnId });
-      } catch (failure) {
-        setProviderRequest(previous => previous?.turnId === turnId && previous.status === null
-          ? { ...previous, failed: true } : previous);
-        throw failure;
-      }
+      await window.scenix.request(workspaceId, { ...input, turnId });
+      if (input.kind === 'prompt') setDraft(value => value.trim() === input.text ? '' : value);
     });
   }
 
   function submit(event) {
     event.preventDefault();
     const text = draft.trim();
-    if (!restored || !text || lock.current) return;
-    setDraft('');
-    void send({ kind: 'prompt', text }, text);
+    if (!restored || !text || lock.current || runtime?.recovery || runtime?.blocked) return;
+    void send({ kind: 'prompt', text });
   }
 
   function importCsv(file) {
@@ -91,7 +117,7 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
 
   const [processor] = useState(() => new MessageProcessor(
     [makeCatalog(Chart, Filter)],
-    action => send({ kind: 'action', action }, '面板操作'),
+    action => send({ kind: 'action', action }),
   ));
 
   function applySurfaces(batches) {
@@ -119,6 +145,8 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
       setTurns(snapshot.turns);
       setDataset(snapshot.source ?? null);
       setSamples(snapshot.samples);
+      applyRuntime(snapshot.runtime);
+      if (snapshot.evidence) setObservation(previous => previous ?? snapshot.evidence);
       applySurfaces(snapshot.surfaces);
       setRestored(true);
     }).catch(failure => setCanvasError(failure.message));
@@ -128,12 +156,16 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
 
   useEffect(() => window.scenix.onEvent(event => {
     if (event.workspaceId !== workspaceId) return;
-    if (event.type === 'provider-payload') {
-      setProviderRequest({ body: event.payload, status: null, turnId: event.turnId });
+    if (event.type === 'runtime-state') {
+      applyRuntime(event.snapshot);
       return;
     }
-    if (event.type === 'provider-response') {
-      setProviderRequest(previous => previous && { ...previous, status: event.status });
+    if (event.type === 'runtime-evidence') {
+      setObservation(event.observation);
+      return;
+    }
+    if (event.type === 'turn-accepted') {
+      setTurns(items => [...items, event.turn]);
       return;
     }
     if (event.type === 'approval') {
@@ -168,8 +200,10 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
     if (activation === undefined || activation === seenActivation.current) return;
     seenActivation.current = activation;
     if (!approval) return;
-    if (compactChat) setOverlay('chat');
-    else setWideChat(true);
+    if (compactChat) {
+      closeSessionDrawer();
+      setOverlay('chat');
+    } else setWideChat(true);
   }, [activation, approval, compactChat]);
 
   function filter(selection) {
@@ -264,14 +298,14 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
       if (event.dataTransfer.types.includes('Files')) event.preventDefault();
     }} onDrop={event => event.preventDefault()}>
       <header className="toolbar">
-        <button type="button" className="secondary sessions-toggle" aria-label="会话"
+        <button type="button" className="secondary sessions-toggle" aria-label={sessionsOpen ? '收起会话列表' : '展开会话列表'}
           aria-controls="sessions" aria-expanded={sessionsOpen} onClick={() => {
             if (narrowSessions && !sessionsOpen) setOverlay(null);
             toggleSessions();
           }}><Icon name="sessions" /></button>
         <h1>Scenix</h1>
         <div className="toolbar-actions">
-          <RuntimeControl workspaceId={workspaceId} />
+          <RuntimeControl status={runtime} refresh={refreshRuntime} select={selectRuntime} drawerOpen={narrowSessions && sessionsOpen} />
           <button className="secondary privacy-toggle" type="button" ref={privacyButton}
             aria-controls={privacyOpen ? privacyId : undefined} aria-expanded={privacyOpen}
             onClick={togglePrivacy}>已发给模型的内容</button>
@@ -388,20 +422,24 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
                 </fieldset>
               )}
               {busy && <p role="status">{approval ? '等待审批' : busy}</p>}
+              {runtime?.pendingRuntimeId && <p aria-live="polite">正在使用 {runtimeName(runtime.selectedRuntimeId)}／本轮完成后切换到 {runtimeName(runtime.pendingRuntimeId)}</p>}
+              {runtime?.recovery && <div><p role="alert">未切换：{runtimeName(runtime.recovery.runtimeId)}{runtime.recovery.reason === 'unavailable' ? ' 已不可用' : ' 切换失败'}。草稿未发送。</p>
+                <button type="button" className="secondary" onClick={confirmRuntime}>确认继续使用 {runtimeName(runtime.selectedRuntimeId)}</button></div>}
+              {runtime?.blocked && <p role="alert">上一轮未能安全结算。暂不能发送。</p>}
               {error && <p role="alert">{error}</p>}
               <form onSubmit={submit}>
-                <textarea aria-label="问题" placeholder="输入问题" maxLength={18000} value={draft}
+                <textarea ref={composer} aria-label="问题" placeholder="输入问题" maxLength={18000} value={draft}
                   onChange={event => setDraft(event.target.value)} onKeyDown={event => {
                     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) submit(event);
                   }} />
-                <button type="submit" disabled={!restored || Boolean(busy) || !draft.trim()}>发送</button>
+                <button type="submit" disabled={!restored || Boolean(busy) || Boolean(runtime?.recovery || runtime?.blocked) || !draft.trim()}>发送</button>
               </form>
             </footer>
           </section>
           {privacyOpen && (
             <div onKeyDown={event => { if (event.key === 'Escape') closePrivacy(); }}>
               <PrivacyInspector id={privacyId} close={closePrivacy} samples={samples} updateSamples={updateSamples}
-                sampleError={sampleError} busy={Boolean(busy)} restored={restored} request={providerRequest} />
+                sampleError={sampleError} busy={Boolean(busy)} restored={restored} observation={observation} runtime={runtime} />
             </div>
           )}
         </FilterContext.Provider>
@@ -430,6 +468,35 @@ function App() {
   const [phases, setPhases] = useState(new Map());
   const [error, setError] = useState('');
   const [choosing, setChoosing] = useState(false);
+  const rail = useRef(null);
+  function focusSessionTrigger() {
+    document.querySelector('.project-pane:not([hidden]) .sessions-toggle')?.focus();
+  }
+
+  useEffect(() => {
+    if (!narrowSessions || !drawerSessions) return;
+    rail.current?.querySelector('[aria-current="true"]')?.focus();
+    function escape(event) {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      setDrawerSessions(false);
+      focusSessionTrigger();
+    }
+    function outside(event) {
+      const target = event.target;
+      if (rail.current?.contains(target) || target.closest?.('.sessions-toggle')) return;
+      setDrawerSessions(false);
+      if (document.activeElement === document.body || rail.current?.contains(document.activeElement)) focusSessionTrigger();
+    }
+    document.addEventListener('keydown', escape);
+    document.addEventListener('click', outside);
+    return () => {
+      document.removeEventListener('keydown', escape);
+      document.removeEventListener('click', outside);
+    };
+  }, [narrowSessions, drawerSessions]);
+  useEffect(() => {
+    if (narrowSessions && selection.activation) focusSessionTrigger();
+  }, [selection]);
 
   function activate(id) {
     setSelection(previous => ({ id, activation: previous.activation + 1 }));
@@ -471,7 +538,7 @@ function App() {
 
   return (
     <div className={`shell${window.scenix.platform === 'darwin' ? ' mac-window' : ''}${sessionsOpen ? ' sessions-open' : ''}`}>
-      <nav id="sessions" className="projects" hidden={!sessionsOpen} aria-label="会话">
+      <nav ref={rail} id="sessions" className="projects" hidden={!sessionsOpen} aria-label="会话">
         <h2>会话</h2>
         <button type="button" className="secondary new-project" disabled={choosing || projects.length === 0} onClick={create}>新建项目</button>
         {projects.map(project => (

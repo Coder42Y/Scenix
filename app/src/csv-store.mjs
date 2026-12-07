@@ -1,5 +1,6 @@
 import { app } from 'electron';
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtemp, realpath, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, extname, isAbsolute, join, relative, sep } from 'node:path';
@@ -37,6 +38,11 @@ function runCsv(request) {
   });
 }
 
+function sourceStamp(path, info) {
+  const metadata = [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].map(String);
+  return createHash('sha256').update(JSON.stringify([path, ...metadata])).digest('hex');
+}
+
 export function createCsvStore(folder) {
   let current;
 
@@ -46,7 +52,8 @@ export function createCsvStore(folder) {
         throw new Error('请选择本地 CSV 或 Excel（.xlsx）文件。');
       }
       const path = await realpath(source);
-      if (!(await stat(path)).isFile()) throw new Error('请选择本地 CSV 或 Excel（.xlsx）文件。');
+      const info = await stat(path, { bigint: true });
+      if (!info.isFile()) throw new Error('请选择本地 CSV 或 Excel（.xlsx）文件。');
       if (folder) {
         const relativePath = relative(folder, path);
         if (relativePath === '..' || relativePath.startsWith('..' + sep) || isAbsolute(relativePath)) {
@@ -55,9 +62,11 @@ export function createCsvStore(folder) {
       }
       const directory = await mkdtemp(join(tmpdir(), 'scenix-csv-'));
       const database = join(directory, 'data.duckdb');
+      const stamp = sourceStamp(path, info);
       let imported;
       try {
         imported = await runCsv({ operation: 'import', database, source: path, query, selected });
+        if (sourceStamp(path, await stat(path, { bigint: true })) !== stamp) throw new Error('数据文件在读取时已变更，请重新导入。');
       } catch (error) {
         await rm(directory, { recursive: true, force: true });
         throw error;
@@ -65,7 +74,7 @@ export function createCsvStore(folder) {
 
       const previous = current;
       const { profile, projection } = imported;
-      const reference = { name: basename(source), rowCount: profile.rowCount, path: source };
+      const reference = { name: basename(source), rowCount: profile.rowCount, path: source, stamp };
       current = { directory, database, profile, source: reference };
       if (previous) await rm(previous.directory, { recursive: true, force: true });
       return { source: reference, projection };
