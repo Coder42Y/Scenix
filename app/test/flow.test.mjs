@@ -309,6 +309,40 @@ test('dashboard versions stay inline until selected and survive reopening the wo
   await page.getByRole('cell', { name: '10', exact: true }).waitFor();
 });
 
+test('a saved Canvas keeps its layout through version switching, saving again and restarting', { timeout: 40000 }, async t => {
+  const rig = await setup(t);
+  const csv = join(rig.profile, 'orders.csv');
+  await writeFile(csv, 'month,region,orders\n1,north,10\n1,south,20\n');
+  const page = await (await rig.launch()).firstWindow();
+  await createOrderChart(page, csv);
+  const requestsBeforeCanvasActions = rig.requests.length;
+  await orderCard(page).click();
+  const panel = artifactPanel(page);
+  const layout = panel.getByRole('combobox', { name: '布局' });
+  const save = panel.getByRole('button', { name: '保存', exact: true });
+  await layout.selectOption('wide');
+  await save.click();
+  await panel.getByText('已保存', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '打开已保存的 Canvas' }).click();
+  const versions = panel.getByRole('combobox', { name: '切换可视化版本' });
+  await versions.waitFor();
+  const savedId = await versions.inputValue();
+  assert.equal(await layout.inputValue(), 'wide');
+  await versions.selectOption({ label: 'v1 · 按月统计订单' });
+  assert.equal(await orderCard(page).getAttribute('aria-pressed'), 'true');
+  await layout.selectOption('standard');
+  await versions.selectOption(savedId);
+  assert.equal(await orderCard(page).getAttribute('aria-pressed'), 'false');
+  assert.equal(await layout.inputValue(), 'wide');
+  await save.click();
+  await panel.getByText('已保存', { exact: true }).waitFor();
+  await rig.close();
+  const reopened = await (await rig.launch()).firstWindow();
+  await reopened.getByRole('button', { name: '打开已保存的 Canvas' }).click();
+  assert.equal(await artifactPanel(reopened).getByRole('combobox', { name: '布局' }).inputValue(), 'wide');
+  assert.equal(rig.requests.length, requestsBeforeCanvasActions);
+});
+
 test('dashboard generation shows progress and an actionable error, then produces a recoverable empty filter', { timeout: 30000 }, async t => {
   let calls = 0;
   const rig = await setup(t, async (response, messages) => {

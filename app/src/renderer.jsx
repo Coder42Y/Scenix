@@ -9,7 +9,7 @@ import { ChatEmpty, Composer, DataPicker, Icon, RuntimeControl, useMedia } from 
 import './styles.css';
 
 const dataFiles = '.csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-const initialControls = { layout: 'standard', replacement: null, notice: '' };
+const initialControls = { replacement: null, notice: '' };
 const cleanError = error => error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
 
 function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSessions, renderSessions }) {
@@ -30,6 +30,7 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
   const [fullscreen, setFullscreen] = useState(false);
   const [hasSavedCanvas, setHasSavedCanvas] = useState(false);
   const [controls, setControls] = useState(initialControls);
+  const [layouts, setLayouts] = useState(() => new Map());
   const [panelPending, setPanelPending] = useState(null);
   const [panelError, setPanelError] = useState(null);
   const [busy, setBusy] = useState('');
@@ -166,9 +167,10 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
     else toggleWideSessions();
   }
 
-  function openArtifact(id, layout = 'standard') {
+  function openArtifact(id) {
+    if (id === selectedId) return;
     setSelectedId(id);
-    setControls({ ...initialControls, layout });
+    setControls(initialControls);
     setPanelError(null);
     setDrawer(false);
     if (overlay && !selected) requestAnimationFrame(() => body.current?.querySelector('.artifact-panel .icon-button')?.focus());
@@ -230,8 +232,13 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
       const { artifact, layout } = await window.scenix.request(workspaceId, { kind: 'open-canvas' });
       setSavedArtifact(artifact);
       setDataset(artifact.source);
-      openArtifact(artifact.id, layout);
-      setControls({ ...initialControls, layout, notice: '已保存' });
+      setLayouts(previous => {
+        const next = new Map(previous);
+        if (savedArtifact) next.delete(savedArtifact.id);
+        return next.set(artifact.id, layout);
+      });
+      openArtifact(artifact.id);
+      setControls({ ...initialControls, notice: '已保存' });
     });
   }
 
@@ -248,9 +255,14 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
     return window.scenix.request(workspaceId, { kind, artifactId: selectedId, ...fields });
   }
 
+  const selectedLayout = layouts.get(selectedId) ?? 'standard';
   const panelActions = {
     ...controls,
-    setLayout: layout => setControls(previous => ({ ...previous, layout, notice: '' })),
+    layout: selectedLayout,
+    setLayout: layout => {
+      setLayouts(previous => new Map(previous).set(selectedId, layout));
+      setControls(previous => ({ ...previous, notice: '' }));
+    },
     setReplacement: replacement => setControls(previous => ({ ...previous, replacement })),
     filter: selection => runPanel('正在筛选', () => panelRequest('filter', { selection })),
     refresh: () => runPanel('正在刷新 Canvas', async () => {
@@ -261,7 +273,7 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
       setControls(previous => ({ ...previous, replacement: null }));
     }),
     save: () => runPanel('正在保存 Canvas', async () => {
-      await panelRequest('save-canvas', { layout: controls.layout });
+      await panelRequest('save-canvas', { layout: selectedLayout });
       setHasSavedCanvas(true);
       setControls(previous => ({ ...previous, notice: '已保存' }));
     }),
