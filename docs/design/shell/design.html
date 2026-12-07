@@ -2193,7 +2193,7 @@ interface ChartPayload {
   onClick(): void;
 }</pre><table><tr><th>属性</th><th>说明</th><th>类型</th><th>默认值</th></tr><tr><td><code>label</code></td><td>动词 + 名词</td><td><code>string</code></td><td><code>-</code></td></tr><tr><td><code>variant</code></td><td>primary 每屏最多一个；ghost 用于收起、取消；icon 必须带 aria-label</td><td><code>&#x27;primary&#x27; | &#x27;secondary&#x27; | &#x27;ghost&#x27; | &#x27;icon&#x27;</code></td><td><code>secondary</code></td></tr><tr><td><code>loading</code></td><td>加载中，禁止重复点击</td><td><code>boolean</code></td><td><code>false</code></td></tr></table></section>
 <section class="page" data-route="/c/segmented"><h1>Segmented 分段控件<span class="chip">来源：shadcn/ui</span></h1><h2>变体与状态</h2><div class="states"><div class="state"><h4>default</h4><iframe class="" loading="lazy" srcdoc="&lt;!doctype html&gt;&lt;html&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;/head&gt;&lt;body&gt;&lt;div class=&quot;frag&quot;&gt;&lt;div class=&quot;seg2&quot;&gt;&lt;span class=&quot;off&quot;&gt;关闭&lt;/span&gt;&lt;span class=&quot;&quot;&gt;低&lt;/span&gt;&lt;span class=&quot;on&quot;&gt;中&lt;/span&gt;&lt;span class=&quot;&quot;&gt;高&lt;/span&gt;&lt;span class=&quot;&quot;&gt;极高&lt;/span&gt;&lt;/div&gt;&lt;/div&gt;
-&lt;/body&gt;&lt;/html&gt;"></iframe></div><div class="state"><h4>hover-focus</h4><iframe class="" loading="lazy" srcdoc="&lt;!doctype html&gt;&lt;html&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;/head&gt;&lt;body&gt;&lt;div class=&quot;frag&quot;&gt;&lt;div class=&quot;is-focus&quot; style=&quot;border-radius:10px;display:inline-block&quot;&gt;&lt;div class=&quot;seg2&quot;&gt;&lt;span class=&quot;off&quot;&gt;关闭&lt;/span&gt;&lt;span class=&quot;&quot;&gt;低&lt;/span&gt;&lt;span class=&quot;on&quot;&gt;中&lt;/span&gt;&lt;span class=&quot;&quot;&gt;高&lt;/span&gt;&lt;span class=&quot;&quot;&gt;极高&lt;/span&gt;&lt;/div&gt;&lt;/div&gt;&lt;/div&gt;
+&lt;/body&gt;&lt;/html&gt;"></iframe></div><div class="state"><h4>hover-focus</h4><iframe class="" loading="lazy" srcdoc="&lt;!doctype html&gt;&lt;html&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;/head&gt;&lt;body&gt;&lt;div class=&quot;frag&quot;&gt;&lt;div class=&quot;is-focus&quot; style=&quot;border-radius:10px;width:fit-content&quot;&gt;&lt;div class=&quot;seg2&quot;&gt;&lt;span class=&quot;off&quot;&gt;关闭&lt;/span&gt;&lt;span class=&quot;&quot;&gt;低&lt;/span&gt;&lt;span class=&quot;on&quot;&gt;中&lt;/span&gt;&lt;span class=&quot;&quot;&gt;高&lt;/span&gt;&lt;span class=&quot;&quot;&gt;极高&lt;/span&gt;&lt;/div&gt;&lt;/div&gt;&lt;/div&gt;
 &lt;/body&gt;&lt;/html&gt;"></iframe></div><div class="state"><h4>loading</h4><div class="skip">不适用：分段控件不会处于加载中</div></div><div class="state"><h4>empty</h4><div class="skip">不适用：分段控件至少有一个选项</div></div><div class="state"><h4>error</h4><div class="skip">不适用：不可选的档位直接置灰并写原因，不报错</div></div><div class="state"><h4>disabled</h4><iframe class="" loading="lazy" srcdoc="&lt;!doctype html&gt;&lt;html&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;/head&gt;&lt;body&gt;&lt;div class=&quot;frag&quot;&gt;&lt;div style=&quot;opacity:.5&quot;&gt;&lt;div class=&quot;seg2&quot;&gt;&lt;span class=&quot;off&quot;&gt;询问&lt;/span&gt;&lt;span class=&quot;on&quot;&gt;默认同意&lt;/span&gt;&lt;span class=&quot;off&quot;&gt;拒绝&lt;/span&gt;&lt;/div&gt;&lt;/div&gt;&lt;small style=&quot;color:var(--text-muted)&quot;&gt;Codex 的内置 shell 无法关闭，也不能逐次审批，只能按「默认同意」运行。&lt;/small&gt;&lt;/div&gt;
 &lt;/body&gt;&lt;/html&gt;"></iframe></div><div class="state"><h4>selected</h4><iframe class="" loading="lazy" srcdoc="&lt;!doctype html&gt;&lt;html&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;/head&gt;&lt;body&gt;&lt;div class=&quot;frag&quot;&gt;&lt;div class=&quot;seg2&quot;&gt;&lt;span class=&quot;on&quot;&gt;询问&lt;/span&gt;&lt;span class=&quot;&quot;&gt;默认同意&lt;/span&gt;&lt;span class=&quot;&quot;&gt;拒绝&lt;/span&gt;&lt;/div&gt;&lt;/div&gt;
 &lt;/body&gt;&lt;/html&gt;"></iframe></div><div class="state"><h4>dark</h4><iframe class="" loading="lazy" srcdoc="&lt;!doctype html&gt;&lt;html data-theme=&quot;dark&quot;&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;/head&gt;&lt;body data-theme=&quot;dark&quot;&gt;&lt;div class=&quot;frag&quot;&gt;&lt;div class=&quot;seg2&quot;&gt;&lt;span class=&quot;off&quot;&gt;关闭&lt;/span&gt;&lt;span class=&quot;&quot;&gt;低&lt;/span&gt;&lt;span class=&quot;on&quot;&gt;中&lt;/span&gt;&lt;span class=&quot;&quot;&gt;高&lt;/span&gt;&lt;span class=&quot;&quot;&gt;极高&lt;/span&gt;&lt;/div&gt;&lt;/div&gt;
@@ -4144,7 +4144,7 @@ button { cursor: pointer; }
 .composer .ghost-hint kbd { display: inline-block; padding: 0 5px; height: 18px; border-radius: 4px; background: var(--tint); border: 1px solid var(--border); font: 11px/17px var(--mono); color: var(--text-muted); }
 .composer .bar { display: flex; align-items: center; gap: 6px; }
 .composer .bar .sp { flex: 1; }
-.send { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 50%; background: var(--accent); color: var(--accent-fg); }
+.send { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: var(--accent); color: var(--accent-fg); }
 
 /* 右侧可视化边栏 ArtifactPanel */
 .artifact-panel { display: none; grid-template-rows: 48px minmax(0, 1fr); min-width: 0; min-height: 0; background: var(--bg); border-left: 1px solid var(--border); container-type: inline-size; container-name: artifact; position: relative; }
@@ -4222,7 +4222,7 @@ tbody tr:hover { background: color-mix(in oklch, var(--tint) 60%, transparent); 
 .pop-anchor { position: relative; }
 .pop { position: absolute; top: 36px; right: 0; width: 312px; z-index: 60; padding: 10px; display: grid; gap: 0; border-radius: var(--r-md); background: var(--surface); box-shadow: var(--float); }
 .pop-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 6px; font-size: 12px; color: var(--text-muted); }
-.pop-head button { display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); }
+.pop-head button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); }
 .pop-head button:hover { background: var(--tint); color: var(--text); }
 .pop-head .i { width: 14px; height: 14px; }
 .rt-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto 16px; gap: 8px; align-items: center; height: 34px; padding: 0 8px; border-radius: 8px; cursor: pointer; color: var(--text); }
@@ -4254,7 +4254,8 @@ tbody tr:hover { background: color-mix(in oklch, var(--tint) 60%, transparent); 
 .seg input:disabled + span { opacity: .35; cursor: not-allowed; }
 .file { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 8px; border-radius: 8px; background: var(--tint); font-size: 12px; }
 .file small { color: var(--text-muted); font: 11px var(--mono); }
-.file button { display: grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); }
+.file button { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; flex: none; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); }
+.file button .i { width: 14px; height: 14px; }
 .file button:hover { background: var(--border); }
 
 /* 响应式断点 */
@@ -4328,14 +4329,15 @@ body { height: auto; overflow: visible; padding: 16px; }
       if (doc && doc.head && !doc.querySelector('style[data-proto]')) doc.head.appendChild(tpl.content.cloneNode(true));
     } catch (e) { /* cross-origin: leave unstyled */ }
   }
-  // State frames grow to fit their fragment (80–720px) so rows at the bottom are not cut off.
+  // State frames fit their fragment height (64–720px) without locking to initial 180px viewport.
   function autosize(frame) {
     if (!frame.closest('.state')) return;
     try {
       var doc = frame.contentDocument;
       if (!doc || !doc.body || !frame.offsetWidth) return;
+      frame.style.height = '1px';
       var h = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight);
-      frame.style.height = Math.min(Math.max(h, 80), 720) + 'px';
+      frame.style.height = Math.min(Math.max(h, 64), 720) + 'px';
     } catch (e) { /* cross-origin: keep default height */ }
   }
   function settle(frame) { inject(frame); autosize(frame); setTimeout(function () { autosize(frame); }, 300); }

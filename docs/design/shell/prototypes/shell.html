@@ -188,7 +188,7 @@ button { cursor: pointer; }
 .composer .bar { display: flex; align-items: center; gap: 6px; }
 .composer .bar .sp { flex: 1; }
 .composer-files { display: flex; flex-wrap: wrap; gap: 6px; }
-.send { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 50%; background: var(--accent); color: var(--accent-fg); }
+.send { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: var(--accent); color: var(--accent-fg); }
 .send[disabled] { opacity: .4; cursor: not-allowed; }
 
 /* 右侧可视化边栏 ArtifactPanel */
@@ -245,7 +245,7 @@ tbody tr:hover { background: color-mix(in oklch, var(--tint) 60%, transparent); 
 .pop-anchor { position: relative; }
 .pop { position: absolute; top: 36px; right: 0; width: 312px; z-index: 60; padding: 10px; display: grid; gap: 0; border-radius: var(--r-md); background: var(--surface); box-shadow: var(--float); }
 .pop-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 6px; font-size: 12px; color: var(--text-muted); }
-.pop-head button { display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); }
+.pop-head button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); }
 .pop-head button:hover { background: var(--tint); color: var(--text); }
 .pop-head .i { width: 14px; height: 14px; }
 .rt-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto 16px; gap: 8px; align-items: center; height: 34px; padding: 0 8px; border-radius: 8px; cursor: pointer; color: var(--text); }
@@ -280,7 +280,8 @@ tbody tr:hover { background: color-mix(in oklch, var(--tint) 60%, transparent); 
 .seg input:disabled + span { opacity: .35; cursor: not-allowed; }
 .file { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 8px; border-radius: 8px; background: var(--tint); font-size: 12px; }
 .file small { color: var(--text-muted); font: 11px var(--mono); }
-.file button { display: grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); }
+.file button { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; flex: none; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); }
+.file button .i { width: 14px; height: 14px; }
 .file button:hover { background: var(--border); }
 
 /* 轻量反馈提示条 */
