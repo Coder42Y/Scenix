@@ -39,18 +39,20 @@ export function createPermissions({ path, publish }) {
 
   return {
     trusted,
-    async request(summary) {
-      if (await trusted()) return;
+    async request(summary, { onceOnly = false } = {}) {
+      if (!onceOnly && await trusted()) return;
+      if (approval) throw new Error('请先处理当前审批。');
       const id = randomUUID();
       const decision = Promise.withResolvers();
-      approval = { id, decision };
-      publish({ type: 'approval', approval: { id, summary } });
+      approval = { id, decision, onceOnly };
+      publish({ type: 'approval', approval: { id, summary, ...(onceOnly && { onceOnly: true }) } });
       publish({ type: 'phase', phase: 'awaiting' });
       await decision.promise;
     },
     async decide({ id, choice }) {
       if (!approval || approval.id !== id) throw new Error('这项操作已结束。');
       if (choice === 'always') {
+        if (approval.onceOnly) throw new Error('读取项目外文件只能单次批准。');
         await writeFile(path, 'allow-all', { mode: 0o600 });
         publish({ type: 'trust', enabled: true });
       }

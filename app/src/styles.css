@@ -121,6 +121,9 @@ button:disabled { opacity: .55; cursor: default; }
 .runtime-current .icon { color: var(--accent); }
 .runtime-current span, .runtime-current small { display: block; color: var(--text-muted); overflow-wrap: anywhere; }
 .runtime-current small { grid-column: 1 / -1; font-family: var(--mono); }
+.runtime-selectors { display: grid; gap: 8px; margin-top: 10px; }
+.runtime-selectors label { display: grid; gap: 4px; font-size: 12px; }
+.runtime-selectors select { width: 100%; min-width: 0; padding: 4px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .projects {
   position: absolute; inset: var(--top) auto 0 0; width: var(--rail); z-index: 15;
   padding: 12px; overflow: auto; background: var(--sidebar);

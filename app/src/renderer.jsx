@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { A2uiSurface } from '@a2ui/react';
 import { MessageProcessor } from '@a2ui/web_core/v0_9';
 import { Chart, Filter, FilterContext } from './charts.jsx';
 import { dashboardId, makeCatalog } from './catalog.mjs';
+import { BuiltinRecovery, Startup } from './onboarding.jsx';
 import { DataPicker, Icon, PrivacyInspector, RuntimeControl, useMedia } from './workbench.jsx';
 import './styles.css';
 
@@ -26,6 +27,10 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
   const [samples, setSamples] = useState(true);
   const [sampleError, setSampleError] = useState('');
   const [providerRequest, setProviderRequest] = useState(null);
+  const [requestUnavailable, setRequestUnavailable] = useState(false);
+  const [runtimeOptions, setRuntimeOptions] = useState(null);
+  const recoverBuiltin = useContext(BuiltinRecovery);
+  const builtinNeedsRecovery = Boolean(recoverBuiltin);
   const [turns, setTurns] = useState([]);
   const [dataset, setDataset] = useState(null);
   const [surfaces, setSurfaces] = useState([]);
@@ -126,9 +131,25 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
     window.scenix.request(workspaceId, { kind: 'permission-status' }).then(setTrusted, failure => setError(failure.message));
   }, [workspaceId]);
 
+  useEffect(() => {
+    let active = true;
+    window.scenix.request(workspaceId, { kind: 'runtime-options' }).then(options => {
+      if (active) setRuntimeOptions(options);
+    }, failure => {
+      if (active) setError(failure.message);
+    });
+    return () => { active = false; };
+  }, [workspaceId, builtinNeedsRecovery]);
+
   useEffect(() => window.scenix.onEvent(event => {
     if (event.workspaceId !== workspaceId) return;
+    if (event.type === 'provider-unavailable') {
+      setRequestUnavailable(true);
+      setProviderRequest(null);
+      return;
+    }
     if (event.type === 'provider-payload') {
+      setRequestUnavailable(false);
       setProviderRequest({ body: event.payload, status: null, turnId: event.turnId });
       return;
     }
@@ -156,6 +177,14 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
       setCanvasSaved(false);
     }
   }), [processor, workspaceId]);
+
+  function updateRuntime(next) {
+    if (!next || lock.current) return;
+    void execute('正在切换模型', async () => {
+      const selection = await window.scenix.request(workspaceId, { kind: 'runtime-choice', id: next.id, model: next.model, effort: next.effort });
+      setRuntimeOptions(previous => ({ ...previous, selection }));
+    });
+  }
 
   const lastTurn = turns.at(-1)?.id;
   useEffect(() => {
@@ -271,7 +300,7 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
           }}><Icon name="sessions" /></button>
         <h1>Scenix</h1>
         <div className="toolbar-actions">
-          <RuntimeControl workspaceId={workspaceId} />
+          <RuntimeControl options={runtimeOptions} busy={Boolean(busy)} onChange={updateRuntime} onRecoverBuiltin={recoverBuiltin} />
           <button className="secondary privacy-toggle" type="button" ref={privacyButton}
             aria-controls={privacyOpen ? privacyId : undefined} aria-expanded={privacyOpen}
             onClick={togglePrivacy}>已发给模型的内容</button>
@@ -382,7 +411,7 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
                   <p>{approval.summary}</p>
                   <div>
                     <button type="button" onClick={() => decide('once')}>允许一次</button>
-                    <button type="button" className="secondary" onClick={() => decide('always')}>始终允许所有操作</button>
+                    {!approval.onceOnly && <button type="button" className="secondary" onClick={() => decide('always')}>始终允许所有操作</button>}
                     <button type="button" className="secondary" onClick={() => decide('deny')}>拒绝</button>
                   </div>
                 </fieldset>
@@ -401,7 +430,7 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
           {privacyOpen && (
             <div onKeyDown={event => { if (event.key === 'Escape') closePrivacy(); }}>
               <PrivacyInspector id={privacyId} close={closePrivacy} samples={samples} updateSamples={updateSamples}
-                sampleError={sampleError} busy={Boolean(busy)} restored={restored} request={providerRequest} />
+                sampleError={sampleError} busy={Boolean(busy)} restored={restored} request={providerRequest} unavailable={requestUnavailable} />
             </div>
           )}
         </FilterContext.Provider>
@@ -493,4 +522,4 @@ function App() {
   );
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+createRoot(document.getElementById('root')).render(<Startup><App /></Startup>);

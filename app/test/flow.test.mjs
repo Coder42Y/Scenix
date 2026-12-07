@@ -35,6 +35,9 @@ function fixture(messages) {
       updateDataModel: { surfaceId: 'card', path: '/title', value: '新标题' },
     }] });
   }
+  const prompt = Array.isArray(last.content) ? last.content.map(part => part.text ?? '').join('') : last.content;
+  const rawPath = String(prompt).split('读取原始文件：')[1];
+  if (rawPath) return tool('raw_read', 'read_text_file', { path: rawPath });
   if (input.includes('导出仪表盘')) return tool('export_dashboard', 'export_dashboard_csv', {});
   if (input.includes('检查当前 CSV')) return tool('source_after_canvas', 'csv_describe', {});
   if (input.includes('分析这份 CSV')) return tool('inspect_csv', 'csv_describe', {});
@@ -116,7 +119,7 @@ async function setup(t, onRequest = async (response, messages) => respond(respon
     profile,
     requests,
     close,
-    async launch({ provider = 'fixture', model = 'fixture' } = {}) {
+    async launch({ onboarding = false } = {}) {
       const executablePath = process.env.SCENIX_TEST_EXECUTABLE;
       const args = ['--user-data-dir=' + join(profile, 'electron')];
       if (!executablePath) args.unshift(appDir);
@@ -127,9 +130,10 @@ async function setup(t, onRequest = async (response, messages) => respond(respon
         env: {
           ...process.env,
           PI_CODING_AGENT_DIR: profile,
-          SCENIX_PROVIDER: provider,
-          SCENIX_MODEL: model,
+          SCENIX_PROVIDER: 'fixture',
+          SCENIX_MODEL: 'fixture',
           SCENIX_UNATTENDED_TEST: '1',
+          SCENIX_FIXTURE_CLI_DIR: onboarding ? profile : '',
           TMPDIR: profile,
           PATH: executablePath ? '/usr/bin:/bin:/usr/sbin:/sbin' : process.env.PATH,
         },
@@ -137,7 +141,7 @@ async function setup(t, onRequest = async (response, messages) => respond(respon
       });
       const page = await app.firstWindow();
       await page.setViewportSize({ width: 1280, height: 790 });
-      await page.locator('.project-pane:visible input[aria-label="导入 CSV"]:enabled').waitFor();
+      if (!onboarding) await page.locator('.project-pane:visible input[aria-label="导入 CSV"]:enabled').waitFor();
       assert.equal(await app.evaluate(({ app }) => app.isPackaged), Boolean(executablePath));
       assert.deepEqual(await app.evaluate(({ BrowserWindow }) => (
         BrowserWindow.getAllWindows().map(window => ({ visible: window.isVisible(), focused: window.isFocused() }))
@@ -308,15 +312,12 @@ test('chart axis labels follow the workbench theme without recreating the chart'
   assert.equal(await original.evaluate(node => node === document.querySelector('[data-chart] svg')), true);
 });
 
-test('the Pi popover reports an explicitly selected subscription with no login as disconnected', { timeout: 25000 }, async t => {
+test('an unconfigured profile stays in setup and cannot call the workbench', { timeout: 25000 }, async t => {
   const rig = await setup(t);
-  await writeFile(join(rig.profile, 'auth.json'), '{}');
-  const app = await rig.launch({ provider: 'openai-codex', model: 'gpt-5.6-luna' });
-  const page = await app.firstWindow();
-  await page.getByRole('button', { name: 'Pi Runtime' }).click();
-  const runtime = page.getByRole('dialog', { name: 'Runtime' });
-  await runtime.getByText(/Pi 未连接/).waitFor({ timeout: 5000 });
-  assert.doesNotMatch(await runtime.innerText(), /当前使用/);
+  const page = await (await rig.launch({ onboarding: true })).firstWindow();
+  await page.getByRole('heading', { name: '选择 Runtime' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Pi Runtime' }).count(), 0);
+  await assert.rejects(() => page.evaluate(() => window.scenix.projects()), /请先完成配置/);
   assert.equal(rig.requests.length, 0);
 });
 
@@ -413,6 +414,15 @@ test('Scenix renders a Pi session inline and filters and restores a real CSV das
   const payload = privacy.getByRole('textbox', { name: '请求内容' });
   assert.match(await payload.inputValue(), /internal_note/);
   assert.doesNotMatch(await payload.inputValue(), /private-watermark|hidden-sample/);
+  await input.fill(`读取原始文件：${csv}`);
+  await input.press('Enter');
+  const approval = page.getByRole('group', { name: '操作审批' });
+  await approval.getByText(/发送给模型/).waitFor({ timeout: 8000 });
+  await approval.getByRole('button', { name: '拒绝' }).press('Enter');
+  await page.getByRole('status').waitFor({ state: 'hidden', timeout: 8000 });
+  const denied = requests.find(messages => messages.at(-1).tool_call_id === 'raw_read');
+  assert.match(JSON.stringify(denied.at(-1).content), /未授权/);
+  assert.doesNotMatch(JSON.stringify(requests), /private-watermark|hidden-sample/);
 
   const originalPlot = await plot.elementHandle();
   const beforeFilter = requests.length;
@@ -462,7 +472,7 @@ test('Scenix renders a Pi session inline and filters and restores a real CSV das
   await savedPlot.locator('[aria-label*="数值: 40"]').waitFor({ timeout: 8000 });
 
   const replacement = join(profile, 'updated-orders.csv');
-  await writeFile(replacement, 'month,region,orders\n1,north,61\n2,north,19\n');
+  await writeFile(replacement, 'month,region,orders,note\n1,north,61,first\n2,north,19,second\n2,north,0,third\n2,north,0,fourth-private-row\n');
   await saved.getByLabel('替换 Canvas CSV').setInputFiles(replacement);
   await saved.getByRole('button', { name: '刷新' }).click();
   await savedPlot.locator('[aria-label*="数值: 61"]').waitFor({ timeout: 8000 });
@@ -479,6 +489,9 @@ test('Scenix renders a Pi session inline and filters and restores a real CSV das
   const latestInspection = requests.filter(messages => messages.at(-1).tool_call_id === 'inspect_csv').at(-1);
   assert.match(JSON.stringify(latestInspection.at(-1).content), /sampleRows/);
   assert.match(JSON.stringify(latestInspection.at(-1).content), /61/);
+  const sampled = JSON.parse(latestInspection.at(-1).content);
+  assert.equal(sampled.sampleRows.length, 3);
+  assert.doesNotMatch(JSON.stringify(latestInspection), /fourth-private-row/);
 
   await setSampleSharing(restoredPrivacy, false);
   await reopened.getByRole('textbox', { name: '问题' }).fill('分析这份 CSV');
