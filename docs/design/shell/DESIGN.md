@@ -18,7 +18,7 @@
 
 - 打包：Inter Tight latin 400/500/600、JetBrains Mono latin 400、思源黑体 SC 400/600（子集化到 GB2312 常用字，约 300KB 每字重）。macOS 不依赖这些，走系统字体。
 - 许可：Inter Tight、JetBrains Mono、思源黑体均为 OFL-1.1，可随 app 分发。
-- 字号刻度：12 / 12.5 / 13 / 15 / 22 / 32。主界面正文 13，onboarding 15。
+- 字号刻度：12 / 12.5 / 13 / 15 / 22 / 32。主界面正文 13；[C 版首启原型](../onboarding/prototypes/c.html) 单独定义首屏（Geist 15px、版本号 JetBrains Mono 12px、系统中文回退，拉丁字体离线打包）。
 - 行高：标题 1.2，正文 1.55（中文 1.6）。
 - 数字：所有数据列、KPI 开 `font-variant-numeric: tabular-nums`。
 
@@ -44,6 +44,7 @@
 - 图表分类色 6 个：蓝、橙、青、红粉、紫、灰（参照/其他），第一个等于 accent；语义色不进分类色。
 - 状态必须「颜色 + 文字或图形」同时表达，不单靠颜色。
 - 深色模式下，未选中 Runtime 卡片用 1px 内描边 `oklch(0.42 0.005 270)`，选择圈用 1.5px `oklch(0.56 0.005 270)`。选中态保留蓝色描边和勾号；不改浅色模式或全局分隔线。
+- `design.html` 的 RuntimeTile 定义 shell 组件状态；C 版首启保留自己的绿色 tokens、品牌 SVG / Plug 和勾选标记。未登录、状态无法确认或暂未接入的 Runtime 用虚线禁用态，不跟随原型的模拟可选状态。
 
 ## 间距 / 圆角 / 阴影
 - 间距刻度：4 / 8 / 12 / 16 / 24 / 32 / 48

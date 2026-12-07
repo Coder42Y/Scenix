@@ -1,4 +1,5 @@
 import { createContext, useEffect, useRef, useState } from 'react';
+import { OnboardingIcon } from './onboarding-art.jsx';
 import './onboarding.css';
 
 export const runtimeLabel = {
@@ -7,11 +8,13 @@ export const runtimeLabel = {
 export const effortLabel = { default: '跟随 CLI 默认', off: '关闭', low: '低', medium: '中', high: '高', xhigh: '极高' };
 const statusText = { ready: '登录状态已确认', 'signed-out': '尚未登录', unverified: '无法确认登录状态', missing: '未检测到', unsupported: '已安装 · 暂未接入' };
 const access = [
-  ['ask', '询问', '发送任意文件内容前先问我（项目内也询问）', '?'],
-  ['allow', '默认同意', '允许 Runtime 读取并发送文件内容，不逐次询问', '◌'],
-  ['deny', '拒绝', '只用 Scenix 的数据工具', '⊘'],
+  ['ask', '询问', '发送任意文件内容前先问我（项目内也询问）'],
+  ['allow', '默认同意', '允许 Runtime 读取并发送文件内容，不逐次询问'],
+  ['deny', '拒绝', '只用 Scenix 的数据工具'],
 ];
-const marks = { 'claude-code': '✳', codex: '◈', agy: '△', pi: 'π', builtin: '⌘' };
+const unavailableSubscriptions = [
+  ['github-copilot', 'GitHub Copilot'], ['kimi-coding', 'Kimi Code'], ['xai', 'xAI（Grok）'], ['openrouter', 'OpenRouter'],
+];
 const textError = error => error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
 
 export function defaultChoice(id, models) {
@@ -26,13 +29,21 @@ export function chooseModel(choice, models, model) {
   return { ...choice, model, effort: match.levels.includes(choice.effort) ? choice.effort : defaultChoice(choice.id, [match]).effort };
 }
 
-function Tile({ label, detail, glyph, ...input }) {
+function Tile({ label, detail, icon, version, ...input }) {
   return <label className="ob-tile">
     <input {...input} />
-    <span className="ob-badge" aria-hidden="true">{glyph}</span>
-    <span><b>{label}</b><small>{detail}</small></span>
-    <span className="ob-mark" aria-hidden="true">✓</span>
+    <span className="ob-badge"><OnboardingIcon name={icon} /></span>
+    <span><b>{label}</b><small>{version && <><span className="ob-version">{version}</span> · </>}{detail}</small></span>
+    <span className="ob-mark"><OnboardingIcon name="check" /></span>
   </label>;
+}
+
+function Section({ label, children }) {
+  return <details><summary>{label}<OnboardingIcon name="chevron" /></summary><div className="ob-in">{children}</div></details>;
+}
+
+function ProviderName({ id, children }) {
+  return <span className="ob-provider-name"><OnboardingIcon name={id} />{children}</span>;
 }
 
 function Picker({ id, version, models, selection, onChange }) {
@@ -40,7 +51,7 @@ function Picker({ id, version, models, selection, onChange }) {
   const enabled = models.find(model => model.id === selection.model)?.levels ?? [];
   const visible = enabled.includes('default') ? Object.keys(effortLabel) : Object.keys(effortLabel).slice(1);
   return <section className="ob-picker">
-    <h2>{runtimeLabel[id]} {version && <small>{version}</small>}</h2>
+    <h2>{runtimeLabel[id]} {version && <small className="ob-version">{version}</small>}</h2>
     <label>模型<select aria-label={`${runtimeLabel[id]} 的模型`} value={selection.model}
       onChange={event => onChange(chooseModel(selection, models, event.target.value))}>
       {models.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
@@ -237,9 +248,9 @@ function Onboarding({ repair, initialRecovery, onReady, restoreBuiltin = false, 
           {Object.entries(runtimeLabel).map(([id, label]) => {
             const runtime = runtimes.find(item => item.id === id);
             const description = id === 'builtin' ? '不依赖本机工具，需要登录订阅或填 API key'
-              : [runtime?.version, statusText[runtime?.status] ?? '尚未检测'].filter(Boolean).join(' · ');
-            return <Tile key={id} type="checkbox" name="runtime" glyph={marks[id]} label={label}
-              detail={description} checked={selected.includes(id)} disabled={scanning || (id !== 'builtin' && runtime?.status !== 'ready')}
+              : statusText[runtime?.status] ?? '尚未检测';
+            return <Tile key={id} type="checkbox" name="runtime" icon={id} label={label}
+              version={runtime?.version} detail={description} checked={selected.includes(id)} disabled={scanning || (id !== 'builtin' && runtime?.status !== 'ready')}
               onChange={() => toggle(id)} />;
           })}
         </div>
@@ -247,22 +258,26 @@ function Onboarding({ repair, initialRecovery, onReady, restoreBuiltin = false, 
       </>}
       {step === 'account' && <>
         <p className="ob-lead">{restoreBuiltin ? '重新验证 Scenix 内置账号；本机 Runtime 和现有项目不受影响。' : '登录凭据使用 macOS 钥匙串保护。'}</p>
-        <button type="button" className="ob-button ob-primary ob-wide" disabled={Boolean(busy) || !catalog?.subscriptions.some(item => item.id === 'openai-codex' && item.enabled)} onClick={() => authenticate('oauth')}>用 ChatGPT 账号登录</button>
+        <button type="button" className="ob-button ob-primary ob-wide" disabled={Boolean(busy) || !catalog?.subscriptions.some(item => item.id === 'openai-codex' && item.enabled)} onClick={() => authenticate('oauth')}><OnboardingIcon name="login" />用 ChatGPT 账号登录</button>
         <p className="ob-or">也可以</p>
-        <details><summary>其他订阅</summary><div className="ob-in">GitHub Copilot、Kimi Code、xAI（Grok）和 OpenRouter 暂未接入。</div></details>
-        <details><summary>API key</summary><div className="ob-in">
+        <Section label="其他订阅"><div className="ob-providers">
+          {unavailableSubscriptions.map(([id, name]) => <button key={id} type="button" disabled>
+            <ProviderName id={id}>{name}</ProviderName><small>暂未接入</small>
+          </button>)}
+        </div></Section>
+        <Section label="API key">
           <input type="search" aria-label="搜索厂商" placeholder="搜索厂商，例如 DeepSeek" value={query} onChange={event => setQuery(event.target.value)} />
           <div className="ob-providers">
             {keys.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase())).map(item =>
               <button type="button" key={item.id} disabled={!item.enabled || Boolean(busy)} aria-pressed={keyProvider === item.id}
-                onClick={() => { void clearAuth(); setKeyProvider(item.id); }}>{item.name}<small>{item.enabled ? `${item.modelCount} 个目录模型` : '暂未接入'}</small></button>)}
+                onClick={() => { void clearAuth(); setKeyProvider(item.id); }}><ProviderName id={item.id}>{item.name}</ProviderName><small>{item.enabled ? `${item.modelCount} 个目录模型` : '暂未接入'}</small></button>)}
           </div>
           <label>API key<input ref={keyField} type="password" maxLength={4096} autoComplete="off" disabled={Boolean(busy)} onKeyDown={event => {
             if (event.key === 'Enter') { event.preventDefault(); void authenticate('api_key'); }
           }} /></label>
           <button type="button" className="ob-button" disabled={Boolean(busy) || !catalog} onClick={() => authenticate('api_key')}>测试连接</button>
-        </div></details>
-        <details><summary>自定义服务</summary><div className="ob-in">暂未接入。</div></details>
+        </Section>
+        <Section label="自定义服务">暂未接入。</Section>
         {!catalog && <button type="button" className="ob-button" onClick={loadCatalog}>重试加载厂商</button>}
         {busy && <button className="ob-button ob-ghost" type="button" onClick={stopAuthorization}>取消认证</button>}
         {account && <p role="status">认证成功，可以继续。</p>}
@@ -276,8 +291,8 @@ function Onboarding({ repair, initialRecovery, onReady, restoreBuiltin = false, 
         {!restoreBuiltin && <>
           <p className="ob-lead">这些权限控制 Runtime 读取文件并发送给模型。已导入的 CSV 分析可使用本地工具，不需要通用读取权限。</p>
           <div className="ob-tiles">
-            {access.map(([id, label, detail, glyph]) => <Tile key={id} type="radio" label={label} name="diskAccess"
-              checked={diskAccess === id} detail={detail} glyph={glyph} onChange={() => setDiskAccess(id)} />)}
+            {access.map(([id, label, detail]) => <Tile key={id} type="radio" label={label} name="diskAccess"
+              checked={diskAccess === id} detail={detail} icon={id} onChange={() => setDiskAccess(id)} />)}
           </div>
           {selected.includes('codex') && <p className="ob-note">Codex 只支持「默认同意」，可能读取并发送文件内容，不受 CSV 样本开关限制。其他 Runtime 照你的选择。</p>}
         </>}
