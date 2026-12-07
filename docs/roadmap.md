@@ -5,7 +5,7 @@
 
 ## 当前基线
 
-已有：单项目会话、A2UI 内联渲染、Chart、本地 CSV 筛选、Canvas 保存与刷新、审批卡片、3 并发、「已发给模型的内容」面板、macOS DMG 打包。
+已有：项目会话、A2UI 内联渲染、Chat-First 产出卡片与按需展开的可视化面板、Chart、本地 CSV 筛选、Canvas 保存与刷新、审批卡片、3 并发、macOS DMG 打包。
 
 缺口：hero 场景成功率无数据、onboarding 与 keychain、Excel、更新通道、签名公证、零指导验收。
 

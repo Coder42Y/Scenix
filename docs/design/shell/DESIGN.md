@@ -88,6 +88,7 @@
   - 吸顶操作栏（48px）：左侧产出标题 + 数据源名称；当会话存在 `≥ 2` 份产出时，标题区提供版本下拉切换器（如 `v2 · 华东区退款率拆解 ▾`），切换时反向同步对话流对应 `ArtifactCard` 的 `selected` 高亮。右侧「导出 CSV」按钮 +「全屏 / 退出全屏」（`maximize-2` / `minimize-2`）图标按钮 +「关闭」（`x`）图标按钮。
   - 内容区（独立垂直滚动）：依次承载 `KpiCard` 网格、`ChartCard` 区域、`DataTable`。使用 CSS Container Queries（`@container` 宽度 `< 680px` 时图表单列排布；`≥ 680px` 宽屏或全屏态恢复两列网格，数据表获得完整横向空间）。
   - 状态矩阵：`default`（分屏）、`fullscreen`（全屏）、`loading`（骨架屏）、`error`（就地报错 + 重试）、`empty`（筛选无结果）、`dark`。
+  - 既有 Canvas 布局、替换数据、刷新和保存操作保留在面板内容区；右侧操作栏不增加其他按钮。CSV 导出只包含当前筛选后的聚合表，用户选址保存；绑定项目不向项目文件夹外写入。
 - **`ChatEmpty`（对话首页空态）**：
   - 居中于主对话区，仅保留简洁标题、本地解析说明与拖放/点击选择 CSV/Excel 虚线区。不放置推荐问题按钮。
 - **`Composer`（内联灰色推荐词 Ghost Suggestion）**：
@@ -100,7 +101,7 @@
 
 ## 与代码对齐的契约
 - 审批结果是 `once | always | deny`，对应 `renderer.jsx` 的 `decide(choice)`；`always` 的按钮文案是「始终允许所有操作」。
-- 图表是 A2UI v0.9 组件目录里的 Vega-Lite v6 规格（`app/src/catalog.mjs`），配色取 `--c1` 到 `--c6`；背景透明，坐标轴、网格和文字随工作台主题变化。图表或筛选失败在 `ArtifactPanel` 内就地提示。
+- 图表沿用 A2UI v0.9 组件目录里的 Vega-Lite v6 规格（`app/src/catalog.mjs`），配色取 `--c1` 到 `--c6`；背景透明，坐标轴、网格和文字随工作台主题变化。图表或筛选失败在 `ArtifactPanel` 内就地提示。当前 CSV 工具每份产出生成一张图表，宽面板里的单图横跨两列；设计样例的多图、多 KPI 均为组件示意。
 - KPI 的对比值颜色看业务好坏（`good / bad / neutral`），不看数字升降：退款率 +0.6pt 是 bad。
 - Pi 只读入口展示的是本机配置，不是模型服务健康探测。内置 provider 缺少所需的登录或 API key 时显示「Pi 未连接」；不要求本地无密钥 provider 登录订阅。
 

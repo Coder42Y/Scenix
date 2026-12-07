@@ -18,9 +18,7 @@ export const dashboardQuery = z.object({
   message: '筛选列不能和分组列相同，请换一列或不加筛选。',
   path: ['filterColumn'],
 });
-const documentSchema = z.object({
-  format: z.literal(1),
-  layout: canvasLayout,
+export const dashboardSnapshot = z.object({
   query: dashboardQuery,
   source: z.object({ name: z.string(), path: z.string(), rowCount: z.number().int().nonnegative() }),
   tree: UpdateComponentsMessageSchema.refine(message => (
@@ -33,6 +31,7 @@ const documentSchema = z.object({
   }),
   options: z.array(z.string()),
 });
+const documentSchema = dashboardSnapshot.extend({ format: z.literal(1), layout: canvasLayout });
 
 export function createCanvasStore(path) {
   return {

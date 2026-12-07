@@ -5,6 +5,12 @@ const icons = {
   sessions: <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 3v18" /></>,
   chevron: <path d="m6 9 6 6 6-6" />,
   check: <path d="m20 6-11 11-5-5" />,
+  next: <path d="m9 18 6-6-6-6" />,
+  chart: <><path d="M3 3v18h18M8 16v-3m4 3V8m4 8v-5" /></>,
+  maximize: <path d="M15 3h6v6M9 21H3v-6m0 6 6-6M21 3l-6 6" />,
+  minimize: <path d="M21 3l-6 6m0-6v6h6M3 21l6-6m0 6v-6H3" />,
+  close: <path d="m18 6-12 12M6 6l12 12" />,
+  loading: <path d="M21 12a9 9 0 1 1-9-9" />,
   file: <><path d="M6 22h12a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2zM14 2v6h6" /><path d="M8 13h8m-8 4h8" /></>,
 };
 
@@ -101,31 +107,43 @@ export function DataPicker({ label, children, accept, disabled, onPick }) {
   );
 }
 
-export function PrivacyInspector({ id, close, samples, updateSamples, sampleError, busy, restored, request }) {
-  const state = request?.failed || request?.status >= 400 ? 'error'
-    : !request ? 'empty' : request.status === null ? 'loading' : 'ready';
-  return (
-    <aside id={id} className="request-inspector" aria-label="已发给模型的内容">
-      <header className="panel-heading">
-        <h2>已发给模型的内容</h2>
-        <button className="secondary" type="button" onClick={close}>收起</button>
-      </header>
-      <div>
-        <label className="sample-setting">
-          <input type="checkbox" checked={samples} disabled={busy || !restored}
-            aria-describedby={sampleError ? `${id}-sample-error` : undefined}
-            onChange={event => updateSamples(event.target.checked)} />
-          发送少量样本行
-        </label>
-        {sampleError && <p id={`${id}-sample-error`} className="sample-error" role="alert">{sampleError}</p>}
+export function Composer({ draft, setDraft, prompt, busy, ready, submit, children }) {
+  const [composing, setComposing] = useState(false);
+  const hintId = useId();
+  const showGhost = draft === '' && !composing;
+  return <footer className="composer">
+    {children}
+    <form onSubmit={submit}>
+      <div className="composer-input">
+        {showGhost && <div className="ghost-overlay" id={hintId}>
+          <span>{prompt}</span><small><kbd>Tab</kbd> / <kbd>→</kbd></small>
+        </div>}
+        <textarea aria-label="问题" aria-describedby={showGhost ? hintId : undefined} maxLength={18000} value={draft}
+          onChange={event => setDraft(event.target.value)} onCompositionStart={() => setComposing(true)}
+          onCompositionEnd={() => setComposing(false)} onKeyDown={event => {
+            if (composing || event.nativeEvent.isComposing || event.keyCode === 229) return;
+            if (ready && showGhost && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
+              && (event.key === 'Tab' || event.key === 'ArrowRight') && !event.repeat) {
+              event.preventDefault();
+              const input = event.currentTarget;
+              setDraft(prompt);
+              requestAnimationFrame(() => input.setSelectionRange(prompt.length, prompt.length));
+            } else if (event.key === 'Enter' && !event.shiftKey) submit(event);
+          }} />
       </div>
-      <p className={`inspector-note ${state === 'error' ? 'error-text' : ''}`} aria-live="polite">
-        {state === 'empty' ? '本次打开应用后暂无模型请求'
-          : state === 'loading' ? '等待服务返回'
-          : request.status !== null ? `最近一条请求 · HTTP ${request.status}` : '未收到模型服务响应'}
-      </p>
-      <textarea aria-label="请求内容" spellCheck={false} readOnly value={request?.body ?? ''}
-        placeholder="发出第一个问题后，这里会显示请求体。" />
-    </aside>
-  );
+      <button type="submit" disabled={!ready || busy || !draft.trim()}>发送</button>
+    </form>
+  </footer>;
+}
+
+export function ChatEmpty({ dragging, canImport, accept, onImport }) {
+  return <section className="chat-empty">
+    <h2>分析工作台</h2>
+    <div className="drop-zone">
+      <Icon name="file" />
+      <h3>{dragging ? '松开以导入数据' : '拖入 CSV 或 Excel'}</h3>
+      <p>数据在本地解析，也可以直接输入问题。</p>
+      <DataPicker label="导入 CSV" accept={accept} disabled={!canImport} onPick={onImport}>选择文件</DataPicker>
+    </div>
+  </section>;
 }
