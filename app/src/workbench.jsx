@@ -82,7 +82,7 @@ export function RuntimeControl({ workspaceId }) {
           </div>
           {status?.state === 'ready' ? (
             <div className="runtime-current">
-              <div><strong>Pi</strong><span>内置 Runtime · 当前使用</span></div><Icon name="check" />
+              <strong>Pi</strong><Icon name="check" />
               <small>{status.model} · 思考{status.thinking === 'off' ? '关闭' : `：${status.thinking}`}</small>
             </div>
           ) : status?.state === 'loading' ? <p aria-live="polite">正在读取 Runtime 配置</p>

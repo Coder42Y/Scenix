@@ -47,7 +47,7 @@ export async function loadModelBinding() {
 }
 
 export async function openAgent({
-  cwd, binding, sessionPath, csv, render, dashboard, exportDashboard, sampleEnabled, onText,
+  cwd, binding, sessionPath, csv, render, dashboard, exportDashboard, sampleEnabled, onText, onPayload, onResponse,
 }) {
   const { agentDir, modelRuntime, model } = binding;
   const currentSamples = new Map();
@@ -75,6 +75,12 @@ export async function openAgent({
       pi.on('agent_end', () => {
         currentSamples.clear();
         toolset.endTurn();
+      });
+      pi.on('before_provider_request', event => {
+        onPayload?.(event.payload);
+      });
+      pi.on('after_provider_response', event => {
+        onResponse?.(event.status);
       });
       for (const tool of toolset.tools) {
         pi.registerTool({
