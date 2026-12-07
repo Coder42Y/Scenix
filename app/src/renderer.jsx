@@ -4,7 +4,7 @@ import { A2uiSurface } from '@a2ui/react';
 import { MessageProcessor } from '@a2ui/web_core/v0_9';
 import { Chart, Filter, FilterContext } from './charts.jsx';
 import { dashboardId, makeCatalog } from './catalog.mjs';
-import { DataPicker, Icon, PrivacyInspector, RuntimeControl, useMedia } from './workbench.jsx';
+import { DataPicker, Icon, RuntimeControl, useMedia } from './workbench.jsx';
 import './styles.css';
 
 const dataFiles = '.csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -12,20 +12,14 @@ const dataFiles = '.csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocu
 function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, toggleSessions, closeSessionDrawer }) {
   const compactChat = useMedia('(max-width: 1100px)');
   const [wideChat, setWideChat] = useState(true);
-  const [overlay, setOverlay] = useState(null);
-  const chatOpen = compactChat ? overlay === 'chat' : wideChat;
-  const privacyOpen = overlay === 'privacy';
+  const [drawerChat, setDrawerChat] = useState(false);
+  const chatOpen = compactChat ? drawerChat : wideChat;
   const seenActivation = useRef(activation);
   const chatId = useId();
-  const privacyId = useId();
   const chatButton = useRef(null);
-  const privacyButton = useRef(null);
   const [canvasError, setCanvasError] = useState('');
   const [draft, setDraft] = useState('');
   const [restored, setRestored] = useState(false);
-  const [samples, setSamples] = useState(true);
-  const [sampleError, setSampleError] = useState('');
-  const [providerRequest, setProviderRequest] = useState(null);
   const [turns, setTurns] = useState([]);
   const [dataset, setDataset] = useState(null);
   const [surfaces, setSurfaces] = useState([]);
@@ -63,13 +57,7 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
     return execute('正在回复', async () => {
       const turnId = crypto.randomUUID();
       setTurns(items => [...items, { id: turnId, question: label, answer: '' }]);
-      try {
-        await window.scenix.request(workspaceId, { ...input, turnId });
-      } catch (failure) {
-        setProviderRequest(previous => previous?.turnId === turnId && previous.status === null
-          ? { ...previous, failed: true } : previous);
-        throw failure;
-      }
+      await window.scenix.request(workspaceId, { ...input, turnId });
     });
   }
 
@@ -118,7 +106,6 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
     window.scenix.request(workspaceId, { kind: 'restore' }).then(snapshot => {
       setTurns(snapshot.turns);
       setDataset(snapshot.source ?? null);
-      setSamples(snapshot.samples);
       applySurfaces(snapshot.surfaces);
       setRestored(true);
     }).catch(failure => setCanvasError(failure.message));
@@ -128,14 +115,6 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
 
   useEffect(() => window.scenix.onEvent(event => {
     if (event.workspaceId !== workspaceId) return;
-    if (event.type === 'provider-payload') {
-      setProviderRequest({ body: event.payload, status: null, turnId: event.turnId });
-      return;
-    }
-    if (event.type === 'provider-response') {
-      setProviderRequest(previous => previous && { ...previous, status: event.status });
-      return;
-    }
     if (event.type === 'approval') {
       setApproval(event.approval);
       return;
@@ -168,7 +147,7 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
     if (activation === undefined || activation === seenActivation.current) return;
     seenActivation.current = activation;
     if (!approval) return;
-    if (compactChat) setOverlay('chat');
+    if (compactChat) setDrawerChat(true);
     else setWideChat(true);
   }, [activation, approval, compactChat]);
 
@@ -218,43 +197,19 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
     }
   }
 
-  function updateSamples(enabled) {
-    return execute('正在更新数据设置', async () => {
-      await window.scenix.request(workspaceId, { kind: 'share-samples', enabled });
-      setSamples(enabled);
-    }, failure => {
-      if (!failure) {
-        setSampleError('');
-        return;
-      }
-      const next = /^ENOSPC:/.test(failure) ? '本地磁盘空间不足，释放空间后再切换开关。'
-        : /^(EACCES|EPERM|EROFS|EISDIR|ENOTDIR):/.test(failure) ? '本地设置文件无法写入，检查工作台数据目录后再切换开关。'
-        : '现有设置仍生效，稍后再切换开关。';
-      setSampleError(`样本分享设置未保存。${next}`);
-    });
-  }
-
   const dashboard = surfaces.find(surface => surface.id === dashboardId);
   const canImport = restored && !busy;
   const expanded = canvasOpen && dashboard;
-  function togglePrivacy() {
-    if (!privacyOpen) closeSessionDrawer();
-    setOverlay(privacyOpen ? null : 'privacy');
-  }
-  function closePrivacy() {
-    setOverlay(null);
-    privacyButton.current?.focus();
-  }
   function toggleChat() {
     if (compactChat) {
       if (!chatOpen) closeSessionDrawer();
-      setOverlay(chatOpen ? null : 'chat');
+      setDrawerChat(!chatOpen);
     } else {
       setWideChat(!chatOpen);
     }
   }
   function closeChat() {
-    if (compactChat) setOverlay(null);
+    if (compactChat) setDrawerChat(false);
     else setWideChat(false);
     chatButton.current?.focus();
   }
@@ -266,20 +221,17 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
       <header className="toolbar">
         <button type="button" className="secondary sessions-toggle" aria-label="会话"
           aria-controls="sessions" aria-expanded={sessionsOpen} onClick={() => {
-            if (narrowSessions && !sessionsOpen) setOverlay(null);
+            if (narrowSessions && !sessionsOpen) setDrawerChat(false);
             toggleSessions();
           }}><Icon name="sessions" /></button>
         <h1>Scenix</h1>
         <div className="toolbar-actions">
           <RuntimeControl workspaceId={workspaceId} />
-          <button className="secondary privacy-toggle" type="button" ref={privacyButton}
-            aria-controls={privacyOpen ? privacyId : undefined} aria-expanded={privacyOpen}
-            onClick={togglePrivacy}>已发给模型的内容</button>
           <button className="secondary" type="button" ref={chatButton} aria-controls={chatId}
             aria-expanded={chatOpen} onClick={toggleChat}>对话{approval && <span className="approval-indicator">待审批</span>}</button>
         </div>
       </header>
-      <div className={`workspace-body${chatOpen ? ' chat-open' : ''}`}>
+      <div className="workspace-body">
         <FilterContext.Provider value={filter}>
           <main className={`canvas canvas-${layout}${dragging ? ' dragging' : ''}`} aria-label="工作台"
             onDragOver={event => {
@@ -330,7 +282,8 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
               <section className="canvas-empty">
                 <Icon name="file" />
                 <h3>{dragging ? '松开以导入数据' : dashboard ? '分析结果已就绪' : dataset ? '数据已导入' : '拖入 CSV 或 Excel'}</h3>
-                <p>{busy === '正在导入数据' ? busy : dashboard ? '可将对话中的图表展开到这里。' : dataset ? '在对话中输入问题，查看分析结果。' : '也可以使用「导入 CSV / Excel」选择本地文件。'}</p>
+                {busy === '正在导入数据' ? <p>{busy}</p>
+                  : dataset && !dashboard && <p>在对话中输入问题，查看分析结果。</p>}
                 {dashboard && <button className="secondary" type="button" onClick={() => setCanvasOpen(true)}>查看仪表盘</button>}
                 {hasSavedCanvas && <button className="secondary" type="button" disabled={Boolean(busy)} onClick={openSavedCanvas}>打开已保存的 Canvas</button>}
               </section>
@@ -398,12 +351,6 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
               </form>
             </footer>
           </section>
-          {privacyOpen && (
-            <div onKeyDown={event => { if (event.key === 'Escape') closePrivacy(); }}>
-              <PrivacyInspector id={privacyId} close={closePrivacy} samples={samples} updateSamples={updateSamples}
-                sampleError={sampleError} busy={Boolean(busy)} restored={restored} request={providerRequest} />
-            </div>
-          )}
         </FilterContext.Provider>
       </div>
     </div>
