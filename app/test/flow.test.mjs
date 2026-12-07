@@ -232,7 +232,7 @@ async function createOrderChart(page, csv) {
   await page.getByRole('status').waitFor({ state: 'hidden', timeout: 8000 });
 }
 
-test('a collapsed narrow chat exposes pending approval and opens it when returning to the project', { timeout: 35000 }, async t => {
+test('notification navigation opens the originating narrow chat without deciding its pending approval', { timeout: 35000 }, async t => {
   const rig = await setup(t);
   const folder = join(rig.profile, 'orders-project');
   const csv = join(folder, 'orders.csv');
@@ -258,8 +258,20 @@ test('a collapsed narrow chat exposes pending approval and opens it when returni
   await approval.waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: /对话.*待审批/ }).waitFor({ timeout: 3000 });
   await nav.getByRole('button', { name: '当前会话', exact: true }).click();
-  await nav.getByRole('button', { name: /orders-project.*待审批/ }).click();
+  const waiting = nav.getByRole('button', { name: /orders-project.*待审批/ });
+  await waiting.waitFor();
+  assert.equal(await waiting.getAttribute('aria-current'), null);
+  assert.deepEqual(await readdir(folder), ['orders.csv']);
+  const projects = await page.evaluate(() => window.scenix.projects());
+  const workspaceId = projects.find(project => project.label === 'orders-project').id;
+  // The native desktop is suppressed in this fixture. Replay its click message
+  // through the real main-to-renderer channel; the adapter has its own tests.
+  await app.evaluate(({ BrowserWindow }, id) => {
+    BrowserWindow.getAllWindows()[0].webContents.send('scenix:event', { type: 'activate', workspaceId: id });
+  }, workspaceId);
   await approval.waitFor({ timeout: 3500 });
+  assert.equal(await waiting.getAttribute('aria-current'), 'true');
+  assert.equal(await page.locator('.project-pane:visible').getAttribute('aria-label'), 'orders-project');
   assert.deepEqual(await readdir(folder), ['orders.csv']);
   await approval.getByRole('button', { name: '拒绝' }).press('Enter');
   await approval.waitFor({ state: 'hidden' });
@@ -508,6 +520,11 @@ test('project sessions are queued independently and approvals never grant trust 
   const rig = await setup(t, async (response, messages) => {
     const last = messages.at(-1);
     const match = last.role === 'user' && JSON.stringify(last.content).match(/并行 (alpha|beta|gamma|delta)/);
+    if (last.role === 'user' && JSON.stringify(last.content).includes('替身请求失败')) {
+      response.writeHead(400, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ error: { message: 'Fixture failure' } }));
+      return;
+    }
     if (!match) {
       respond(response, fixture(messages));
       return;
@@ -574,10 +591,25 @@ test('project sessions are queued independently and approvals never grant trust 
   await send('导出仪表盘');
   await approval.waitFor();
   await project('beta').click();
-  await nav.getByRole('button', { name: /alpha.*待审批/ }).waitFor();
+  const waitingAlpha = nav.getByRole('button', { name: /alpha.*待审批/ });
+  await waitingAlpha.waitFor();
+  const betaTurn = Promise.withResolvers();
+  // Start a new turn in B while A is still blocked, using the existing held-model fixture.
+  gates.set('beta', betaTurn);
+  await send('并行 beta');
+  await nav.getByRole('button', { name: /beta.*运行中/ }).waitFor();
+  await waitingAlpha.waitFor();
+  assert.deepEqual(await files(folders[0]), []);
+  betaTurn.resolve();
+  await nav.getByRole('button', { name: /beta.*完成/ }).waitFor();
+  await waitingAlpha.waitFor();
+  await send('替身请求失败');
+  await nav.getByRole('button', { name: /beta.*出错/ }).waitFor();
+  await waitingAlpha.waitFor();
   assert.deepEqual(await files(folders[0]), []);
 
-  await project('alpha').click();
+  // Native notifications are disabled for this executable. A is still reachable in the sidebar.
+  await waitingAlpha.click();
   await approval.getByRole('button', { name: '允许一次' }).click();
   await page.getByRole('status').waitFor({ state: 'hidden' });
   assert.equal((await files(folders[0])).length, 1);
