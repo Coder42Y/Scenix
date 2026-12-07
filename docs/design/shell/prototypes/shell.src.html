@@ -5,33 +5,33 @@ catalog: lucide, inter-tight, jetbrains-mono
 dials: variance=3 motion=3 density=6
 -->
 <!doctype html>
-<html lang="zh-CN" data-theme="light" data-chat="right">
+<html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Scenix 主界面骨架预览</title>
+<title>Scenix 主界面交互原型</title>
 <style>
 @font-face { font-family: "Inter Tight"; font-weight: 400; src: url({{font:inter-tight-latin-400-normal}}) format("woff2"); }
 @font-face { font-family: "Inter Tight"; font-weight: 500; src: url({{font:inter-tight-latin-500-normal}}) format("woff2"); }
 @font-face { font-family: "Inter Tight"; font-weight: 600; src: url({{font:inter-tight-latin-600-normal}}) format("woff2"); }
 @font-face { font-family: "JetBrains Mono"; font-weight: 400; src: url({{font:jetbrains-mono-latin-400-normal}}) format("woff2"); }
 :root {
-  --bg: oklch(0.972 0.002 270);
-  --sidebar: color-mix(in oklch, oklch(0.94 0.004 270) 82%, transparent);
+  --bg: oklch(0.985 0 0);
+  --sidebar: color-mix(in oklch, oklch(0.96 0 0) 84%, transparent);
   --surface: oklch(1 0 0);
-  --raised: oklch(0.985 0.002 270);
-  --tint: oklch(0.945 0.003 270);
-  --border: oklch(0.9 0.003 270);
-  --text: oklch(0.22 0.005 270);
-  --text-muted: oklch(0.55 0.006 270);
-  --accent: oklch(0.58 0.16 245);
+  --raised: oklch(0.99 0 0);
+  --tint: oklch(0.945 0 0);
+  --border: oklch(0.9 0 0);
+  --text: oklch(0.18 0 0);
+  --text-muted: oklch(0.52 0 0);
+  --accent: oklch(0.18 0 0);
   --accent-fg: oklch(1 0 0);
-  --accent-soft: color-mix(in oklch, var(--accent) 10%, transparent);
+  --accent-soft: color-mix(in oklch, var(--accent) 8%, transparent);
   --success: oklch(0.64 0.16 150);
   --warning: oklch(0.74 0.15 70);
   --danger: oklch(0.6 0.2 25);
   --info: oklch(0.58 0.16 245);
-  --c1: oklch(0.58 0.16 245);
+  --c1: oklch(0.18 0 0);
   --c2: oklch(0.75 0.15 65);
   --c3: oklch(0.68 0.11 195);
   --c4: oklch(0.65 0.19 10);
@@ -44,21 +44,22 @@ dials: variance=3 motion=3 density=6
   --float: 0 0 0 0.5px color-mix(in oklch, var(--text) 12%, transparent), 0 16px 48px -16px color-mix(in oklch, var(--text) 30%, transparent);
 }
 :root[data-theme="dark"] {
-  --bg: oklch(0.17 0.003 270);
-  --sidebar: color-mix(in oklch, oklch(0.21 0.004 270) 80%, transparent);
-  --surface: oklch(0.215 0.004 270);
-  --raised: oklch(0.25 0.005 270);
-  --tint: oklch(0.27 0.005 270);
-  --border: oklch(0.31 0.005 270);
-  --text: oklch(0.95 0.003 270);
-  --text-muted: oklch(0.7 0.006 270);
-  --accent: oklch(0.7 0.14 245);
-  --accent-fg: oklch(0.15 0.01 245);
+  --bg: oklch(0.145 0 0);
+  --sidebar: color-mix(in oklch, oklch(0.185 0 0) 82%, transparent);
+  --surface: oklch(0.19 0 0);
+  --raised: oklch(0.23 0 0);
+  --tint: oklch(0.25 0 0);
+  --border: oklch(0.3 0 0);
+  --text: oklch(0.96 0 0);
+  --text-muted: oklch(0.68 0 0);
+  --accent: oklch(0.96 0 0);
+  --accent-fg: oklch(0.145 0 0);
+  --accent-soft: color-mix(in oklch, var(--accent) 12%, transparent);
   --success: oklch(0.74 0.16 150);
   --warning: oklch(0.8 0.15 75);
   --danger: oklch(0.7 0.19 25);
   --info: oklch(0.7 0.14 245);
-  --c1: oklch(0.7 0.14 245);
+  --c1: oklch(0.96 0 0);
   --c2: oklch(0.8 0.14 70);
   --c3: oklch(0.76 0.11 195);
   --c4: oklch(0.74 0.17 10);
@@ -69,40 +70,47 @@ dials: variance=3 motion=3 density=6
 [hidden] { display: none !important; }
 body { margin: 0; height: 100dvh; background: var(--bg); color: var(--text); font: 13px/1.55 var(--font); letter-spacing: -0.005em; overflow: hidden; -webkit-font-smoothing: antialiased; }
 .i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-button, select, input { font: inherit; color: inherit; }
+button, select, input, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
 /* 窗口框架 */
 .app { height: 100dvh; display: grid; grid-template-rows: 52px 1fr; }
-.top { display: flex; align-items: center; gap: 12px; padding: 0 14px 0 16px; border-bottom: 1px solid var(--border); background: color-mix(in oklch, var(--surface) 78%, transparent); backdrop-filter: saturate(180%) blur(20px); }
-/* 生产环境由 Electron titleBarStyle: hiddenInset 提供原生窗口按钮，这里手绘只为预览。顶栏左侧留 76px 安全区（16 + 60）；顶栏空白处可拖动，按钮不可拖动。 */
-.top { position: relative; z-index: 50; -webkit-app-region: drag; }
-.top button, .top .tabs, .top .pop-anchor { -webkit-app-region: no-drag; }
+.top { position: relative; z-index: 50; display: flex; align-items: center; gap: 12px; padding: 0 14px 0 16px; border-bottom: 1px solid var(--border); background: color-mix(in oklch, var(--surface) 78%, transparent); backdrop-filter: saturate(180%) blur(20px); -webkit-app-region: drag; }
+.top button, .top .pop-anchor { -webkit-app-region: no-drag; }
 .lights { display: flex; gap: 8px; margin-right: 6px; min-width: 60px; }
 .lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
 .lights i:nth-child(2) { background: #febc2e; }
 .lights i:nth-child(3) { background: #28c840; }
-.top h1 { margin: 0; font-size: 13px; font-weight: 600; }
+.top h1 { margin: 0; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .top .sp { flex: 1; }
-.tabs { display: flex; gap: 2px; padding: 3px; background: var(--tint); border-radius: var(--r-sm); }
-.tabs button { height: 26px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); }
-.tabs button[aria-selected=true] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 0.5px color-mix(in oklch, var(--text) 10%, transparent), 0 1px 3px color-mix(in oklch, var(--text) 14%, transparent); }
-.chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: var(--tint); }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: var(--tint); white-space: nowrap; }
 .chip.ghost { background: transparent; color: var(--text-muted); }
 .chip:hover { background: color-mix(in oklch, var(--tint) 80%, var(--text)); }
-.chip.ghost:hover { background: var(--tint); }
+.chip.ghost:hover { background: var(--tint); color: var(--text); }
 .chip small { color: var(--text-muted); font: 12px var(--mono); }
-.iconbtn { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-muted); }
+.iconbtn { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-muted); flex: none; }
 .iconbtn:hover { background: var(--tint); color: var(--text); }
 
-/* 三栏 */
-.body { position: relative; display: grid; grid-template-columns: 220px minmax(0, 1fr) 360px; min-height: 0; }
-.body.nosessions { grid-template-columns: minmax(0, 1fr) 360px; }
-.body.nosessions .sessions { display: none; }
-.sessions { display: flex; flex-direction: column; gap: 2px; padding: 12px 8px; border-right: 1px solid var(--border); background: var(--sidebar); backdrop-filter: saturate(180%) blur(24px); overflow: auto; }
-.sessions .new { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; margin-bottom: 8px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--accent); font-weight: 500; }
+/* Chat-First 主布局：默认左历史栏(240px) + 主对话区 */
+.body { position: relative; display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 0; }
+.app[data-sessions-collapsed] .body { grid-template-columns: minmax(0, 1fr); }
+.app[data-sessions-collapsed] .sessions { display: none; }
+
+/* 分屏态：左历史栏 + 对话区(44%) + 右侧 ArtifactPanel(56%) */
+.app[data-artifact-open] .body { grid-template-columns: 240px minmax(380px, 44fr) minmax(460px, 56fr); }
+.app[data-artifact-open][data-sessions-collapsed] .body { grid-template-columns: minmax(380px, 44fr) minmax(460px, 56fr); }
+
+/* 全屏态：隐藏左历史栏与对话区，ArtifactPanel 铺满 */
+.app[data-artifact-fullscreen] .body { grid-template-columns: minmax(0, 1fr); }
+.app[data-artifact-fullscreen] .sessions,
+.app[data-artifact-fullscreen] .chat { display: none; }
+.app[data-artifact-fullscreen] .artifact-panel { border-left: 0; }
+
+/* 左侧历史栏 */
+.sessions { display: flex; flex-direction: column; gap: 2px; padding: 12px 8px; border-right: 1px solid var(--border); background: var(--sidebar); backdrop-filter: saturate(180%) blur(24px); overflow: auto; min-width: 0; }
+.sessions .new { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; margin-bottom: 8px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--accent); font-weight: 500; text-align: left; }
 .sessions .new:hover { background: var(--tint); }
 .session { display: grid; gap: 2px; padding: 8px 10px; border: 0; border-radius: var(--r-sm); background: transparent; text-align: left; }
 .session:hover { background: var(--tint); }
@@ -111,30 +119,119 @@ button { cursor: pointer; }
 .session[aria-current=true] .dot { background: var(--accent-fg); }
 .session b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session small { display: flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: 12px; }
-.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); flex: none; }
 .dot.run { background: var(--accent); }
 .dot.wait { background: var(--warning); }
 .dot.done { background: var(--success); }
+.sessions-scrim { display: none; }
+.app[data-sessions-overlay] .sessions-scrim { display: block; position: fixed; inset: 52px 0 0; z-index: 44; background: color-mix(in oklch, var(--bg) 42%, transparent); }
 
-/* 画布 */
-.canvas { overflow: auto; padding: 24px 28px; min-width: 0; }
-.canvas-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
-.canvas-head h2 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.025em; }
-.canvas-head .sp { flex: 1; }
-.canvas-head > .btn { display: inline-flex; flex: none; align-items: center; justify-content: center; margin-inline-start: auto; line-height: 1; }
+/* 主对话区 */
+.chat { display: grid; grid-template-rows: minmax(0, 1fr) auto; background: var(--bg); min-width: 0; min-height: 0; }
+.thread { overflow: auto; padding: 24px 24px 12px; min-height: 0; }
+.thread-inner { width: 100%; max-width: 760px; margin: 0 auto; display: grid; align-content: start; gap: 16px; }
+.thread.is-empty { display: grid; place-items: center; padding: 24px; }
+@keyframes msg-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { @keyframes msg-in { from { opacity: 0; } to { opacity: 1; } } }
+.msg { animation: msg-in 200ms cubic-bezier(0.2, 0, 0, 1); }
+.msg.user { justify-self: end; max-width: 82%; padding: 8px 14px; border-radius: 18px 18px 6px 18px; background: var(--accent); color: var(--accent-fg); }
+.msg.ai { max-width: 100%; min-width: 0; }
+.msg.ai p { margin: 0 0 8px; }
+.msg.ai p:last-child { margin-bottom: 0; }
+.tool { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 6px 10px; border-radius: var(--r-sm); background: var(--tint); color: var(--text-muted); font: 12px var(--mono); }
+.tool .i { color: var(--success); }
+.approval { padding: 14px; border-radius: var(--r-md); background: var(--surface); box-shadow: var(--lift); max-width: 440px; }
+.approval p { margin: 0 0 4px; }
+.approval code { font: 12px var(--mono); color: var(--text-muted); word-break: break-all; }
+.approval .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.approval .row .primary { grid-column: 1 / -1; }
+.approval .decided-note { margin-top: 8px; font-size: 12px; color: var(--text-muted); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 14px; border-radius: var(--r-sm); border: 0; background: var(--tint); font-weight: 500; white-space: nowrap; line-height: 1; }
+.btn.ghost { background: transparent; color: var(--text-muted); }
+.btn.ghost:hover { background: var(--tint); color: var(--text); }
+.btn:hover { background: color-mix(in oklch, var(--tint) 80%, var(--text)); }
+.btn.primary { background: var(--accent); color: var(--accent-fg); }
+.btn.primary:hover { background: color-mix(in oklch, var(--accent) 84%, var(--bg)); }
+
+/* ArtifactCard（对话内嵌产出卡片） */
+.artifact-card { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; padding: 12px 14px; margin-top: 10px; border: 0; border-radius: var(--r-md); background: var(--surface); box-shadow: var(--lift); text-align: left; transition: background 120ms cubic-bezier(0.2, 0, 0, 1), box-shadow 120ms cubic-bezier(0.2, 0, 0, 1); }
+.artifact-card:hover { background: var(--raised); }
+.artifact-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.artifact-card.selected, .artifact-card[aria-pressed="true"] { background: var(--accent-soft); box-shadow: 0 0 0 1.5px var(--accent), var(--lift); }
+.artifact-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--tint); color: var(--accent); flex: none; }
+.artifact-card.selected .artifact-icon, .artifact-card[aria-pressed="true"] .artifact-icon { background: var(--accent); color: var(--accent-fg); }
+.artifact-body { min-width: 0; }
+.artifact-body b { display: block; font-size: 13px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artifact-body small { display: block; margin-top: 2px; color: var(--text-muted); font: 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artifact-action { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.artifact-card.selected .artifact-action, .artifact-card[aria-pressed="true"] .artifact-action { color: var(--accent); font-weight: 600; }
+:root[data-theme="dark"] .artifact-card:not(.selected):not([aria-pressed="true"]) { box-shadow: 0 0 0 1px oklch(0.32 0 0), var(--lift); }
+
+/* ChatEmpty（对话首页空态） */
+.chat-empty { display: grid; justify-items: center; gap: 12px; width: 100%; max-width: 540px; padding: 52px 24px; border: 1.5px dashed var(--border); border-radius: var(--r-md); text-align: center; color: var(--text-muted); background: color-mix(in oklch, var(--surface) 55%, transparent); transition: border-color 120ms cubic-bezier(0.2, 0, 0, 1), background 120ms cubic-bezier(0.2, 0, 0, 1); }
+.chat-empty > .i { width: 24px; height: 24px; color: var(--text-muted); }
+.chat-empty h2 { margin: 0; color: var(--text); font-size: 22px; font-weight: 600; letter-spacing: -0.025em; line-height: 1.25; }
+.chat-empty p { margin: 0; max-width: 380px; }
+.chat-empty.is-drag { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+
+/* Composer（含内联灰色推荐词 Ghost Suggestion） */
+.composer { padding: 8px 24px 20px; }
+.composer-inner { width: 100%; max-width: 760px; margin: 0 auto; display: grid; gap: 8px; }
+.composer .box { display: grid; gap: 8px; padding: 10px 12px; border-radius: 16px; background: var(--surface); box-shadow: var(--lift); }
+.composer .box:focus-within { box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent) 28%, transparent), 0 0 0 1px var(--accent); }
+.composer .input-wrap { position: relative; display: grid; }
+.composer textarea { position: relative; z-index: 1; width: 100%; resize: none; border: 0; outline: 0; background: transparent; min-height: 44px; max-height: 160px; padding: 2px 0; line-height: 1.55; }
+.composer .ghost-overlay { position: absolute; inset: 2px 0 auto 0; z-index: 0; pointer-events: none; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; color: var(--text-muted); line-height: 1.55; }
+.composer .ghost-text { opacity: .82; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer .ghost-hint { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+.composer .ghost-hint kbd { display: inline-block; padding: 0 5px; height: 18px; border-radius: 4px; background: var(--tint); border: 1px solid var(--border); font: 11px/17px var(--mono); color: var(--text-muted); }
+.composer .bar { display: flex; align-items: center; gap: 6px; }
+.composer .bar .sp { flex: 1; }
+.composer-files { display: flex; flex-wrap: wrap; gap: 6px; }
+.send { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 50%; background: var(--accent); color: var(--accent-fg); }
+.send[disabled] { opacity: .4; cursor: not-allowed; }
+
+/* 右侧可视化边栏 ArtifactPanel */
+.artifact-panel { display: none; grid-template-rows: 48px minmax(0, 1fr); min-width: 0; min-height: 0; background: var(--bg); border-left: 1px solid var(--border); container-type: inline-size; container-name: artifact; position: relative; }
+.app[data-artifact-open] .artifact-panel { display: grid; }
+.artifact-header { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 14px 0 18px; border-bottom: 1px solid var(--border); background: color-mix(in oklch, var(--surface) 82%, transparent); backdrop-filter: saturate(180%) blur(16px); min-width: 0; }
+.artifact-title-group { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.artifact-switcher-anchor { position: relative; min-width: 0; }
+.artifact-switcher { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 28px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: transparent; text-align: left; }
+.artifact-switcher:hover { background: var(--tint); }
+.artifact-switcher .ver { font: 12px var(--mono); color: var(--text-muted); flex: none; }
+.artifact-switcher b { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artifact-title-static { margin: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artifact-source { color: var(--text-muted); font: 12px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.artifact-header .sp { flex: 1; }
+.artifact-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.artifact-menu { position: absolute; top: 34px; left: 0; width: 312px; z-index: 30; padding: 6px; display: grid; gap: 2px; border-radius: var(--r-md); background: var(--surface); box-shadow: var(--float); }
+.artifact-menu button { display: grid; grid-template-columns: auto minmax(0, 1fr) 16px; gap: 8px; align-items: center; padding: 7px 8px; border: 0; border-radius: var(--r-sm); background: transparent; text-align: left; }
+.artifact-menu button:hover { background: var(--tint); }
+.artifact-menu button[aria-selected="true"] { background: var(--accent-soft); }
+.artifact-menu button .ver { font: 11.5px var(--mono); color: var(--text-muted); }
+.artifact-menu button b { font-size: 12.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artifact-menu button .ck { display: grid; place-items: center; width: 16px; color: var(--accent); }
+.artifact-body-scroll { overflow: auto; padding: 20px 22px 28px; min-width: 0; min-height: 0; }
+
+/* 数据卡片、图表与表格 */
 .src { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: 12px; }
-.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 12px; }
-.card { background: var(--surface); border: 0; border-radius: var(--r-md); padding: 18px; box-shadow: var(--lift); }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.card { background: var(--surface); border: 0; border-radius: var(--r-md); padding: 18px; box-shadow: var(--lift); min-width: 0; }
 .kpi span { display: block; color: var(--text-muted); font-size: 12px; }
 .kpi b { display: block; margin: 2px 0; font: 600 32px/1.2 var(--font); font-variant-numeric: tabular-nums; letter-spacing: -0.035em; }
 .kpi small { font: 12px var(--mono); }
 .good { color: var(--success); } .bad { color: var(--danger); }
 .card h3 { margin: 0 0 2px; font-size: 15px; font-weight: 600; letter-spacing: -0.015em; }
 .card .note { margin: 0 0 12px; color: var(--text-muted); font-size: 12px; }
-.charts { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; margin-bottom: 12px; }
+.charts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-bottom: 12px; }
+@container artifact (min-width: 680px) {
+  .charts { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+}
 svg.chart { width: 100%; height: auto; display: block; }
 svg.chart text { font: 11px var(--mono); fill: var(--text-muted); }
 svg.chart .grid { stroke: var(--border); stroke-width: 1; }
+.table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { height: 36px; padding: 0 12px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
 th { color: var(--text-muted); font-weight: 400; font-size: 12px; position: sticky; top: 0; background: var(--surface); }
@@ -142,57 +239,11 @@ td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: 
 tbody tr:hover { background: color-mix(in oklch, var(--tint) 60%, transparent); }
 .tag { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
 .tag::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.tag.ok { color: var(--success); } .tag.warn { color: var(--warning); }
+.tag.ok { color: var(--success); } .tag.warn { color: var(--warning); } .tag.bad { color: var(--danger); }
 
-/* 对话 */
-.chat { display: grid; grid-template-rows: minmax(0, 1fr) auto; border-left: 1px solid var(--border); background: var(--bg); min-height: 0; }
-.thread { overflow: auto; padding: 16px; display: grid; align-content: start; gap: 14px; }
-.msg.user { justify-self: end; max-width: 85%; padding: 8px 14px; border-radius: 18px 18px 6px 18px; background: var(--accent); color: var(--accent-fg); }
-.msg.ai { max-width: 100%; }
-.msg.ai p { margin: 0 0 8px; }
-.tool { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 6px 10px; border-radius: var(--r-sm); background: var(--tint); color: var(--text-muted); font: 12px var(--mono); }
-.tool .i { color: var(--success); }
-.approval { padding: 14px; border-radius: var(--r-md); background: var(--surface); box-shadow: var(--lift); }
-.approval p { margin: 0 0 4px; }
-.approval code { font: 12px var(--mono); color: var(--text-muted); word-break: break-all; }
-.approval .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
-.approval .row .primary { grid-column: 1 / -1; }
-.btn { height: 30px; padding: 0 14px; border-radius: var(--r-sm); border: 0; background: var(--tint); font-weight: 500; white-space: nowrap; }
-.btn.ghost { background: transparent; color: var(--text-muted); }
-.btn.ghost:hover { background: var(--tint); color: var(--text); }
-.btn:hover { background: color-mix(in oklch, var(--tint) 80%, var(--text)); }
-.btn.primary { background: var(--accent); color: var(--accent-fg); }
-.btn.primary:hover { background: color-mix(in oklch, var(--accent) 88%, black); }
-.composer { padding: 12px; display: grid; gap: 8px; }
-.composer .box { display: grid; gap: 8px; padding: 10px 12px; border-radius: 16px; background: var(--surface); box-shadow: var(--lift); }
-.composer .box:focus-within { box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent) 28%, transparent), 0 0 0 1px var(--accent); }
-.composer textarea { resize: none; border: 0; outline: 0; background: transparent; min-height: 40px; }
-.composer .bar { display: flex; align-items: center; gap: 6px; }
-.composer .bar .sp { flex: 1; }
-.send { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 50%; background: var(--accent); color: var(--accent-fg); }
-
-/* Tokens 页 */
-.tokens { overflow: auto; padding: 28px 32px 48px; }
-.tokens section { max-width: 960px; margin: 0 auto 40px; }
-.tokens h2 { margin: 0 0 4px; font-size: 22px; font-weight: 600; letter-spacing: -0.025em; }
-.tokens p.lead { margin: 0 0 16px; color: var(--text-muted); }
-.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
-.sw { border-radius: var(--r-md); overflow: hidden; background: var(--surface); box-shadow: var(--lift); }
-.sw i { display: block; height: 44px; border-bottom: 1px solid var(--border); }
-.sw div { padding: 8px 10px; font-size: 12px; }
-.sw b { display: block; font-weight: 500; font-size: 13px; }
-.sw code { font: 11px var(--mono); color: var(--text-muted); word-break: break-all; }
-.scale { display: grid; gap: 0; }
-.scale div { display: grid; grid-template-columns: 90px 1fr; align-items: baseline; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
-.scale small { color: var(--text-muted); font: 12px var(--mono); }
-.radii { display: flex; gap: 16px; flex-wrap: wrap; }
-.radii div { width: 120px; height: 72px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font: 12px var(--mono); }
-.spaces { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
-.spaces div { display: grid; justify-items: center; gap: 4px; font: 11px var(--mono); color: var(--text-muted); }
-.spaces i { display: block; background: var(--accent); border-radius: 2px; }
-
+/* RuntimePopover 与选择控件 */
 .pop-anchor { position: relative; }
-.pop { position: absolute; top: 36px; right: 0; width: 312px; z-index: 30; padding: 10px; display: grid; gap: 0; border-radius: var(--r-md); background: var(--surface); box-shadow: var(--float); }
+.pop { position: absolute; top: 36px; right: 0; width: 312px; z-index: 60; padding: 10px; display: grid; gap: 0; border-radius: var(--r-md); background: var(--surface); box-shadow: var(--float); }
 .pop-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 6px; font-size: 12px; color: var(--text-muted); }
 .pop-head button { display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); }
 .pop-head button:hover { background: var(--tint); color: var(--text); }
@@ -211,12 +262,15 @@ tbody tr:hover { background: color-mix(in oklch, var(--tint) 60%, transparent); 
 .rt-row.off { opacity: .55; }
 .pop-sep { height: 0; border-top: 1px solid var(--border); margin: 8px 0; }
 .pop-note { margin: 8px 0 0; padding: 0 8px; color: var(--text-muted); font-size: 12px; }
+.pop-theme-row { display: grid; gap: 6px; padding: 0 2px; font-size: 12px; color: var(--text-muted); }
+.pop-theme-head { display: flex; justify-content: space-between; align-items: center; }
+.pop-theme-head kbd { font: 11px var(--mono); color: var(--text-muted); }
 .picker { display: grid; gap: 10px; padding: 0 2px; }
 .pfield { display: grid; gap: 4px; color: var(--text-muted); font-size: 12px; position: relative; }
 .pfield select { width: 100%; appearance: none; -webkit-appearance: none; height: 30px; padding: 0 28px 0 8px; border: 0; border-radius: 8px; background: var(--tint); color: var(--text); }
 .pfield .sel { position: relative; display: block; }
 .pfield .sel .i { position: absolute; right: 8px; top: 8px; width: 14px; height: 14px; color: var(--text-muted); pointer-events: none; }
-.pwhy { margin: 0; font-size: 12px; color: var(--text-muted); }
+.pwhy { display: none; }
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 3px; border-radius: var(--r-sm); background: var(--tint); }
 .seg label { position: relative; }
 .seg input { position: absolute; opacity: 0; inset: 0; }
@@ -224,324 +278,1097 @@ tbody tr:hover { background: color-mix(in oklch, var(--tint) 60%, transparent); 
 .seg input:checked + span { background: var(--surface); color: var(--text); box-shadow: 0 0 0 0.5px color-mix(in oklch, var(--text) 10%, transparent), 0 1px 3px color-mix(in oklch, var(--text) 14%, transparent); }
 .seg input:focus-visible + span { outline: 2px solid var(--accent); }
 .seg input:disabled + span { opacity: .35; cursor: not-allowed; }
-.inspector { position: absolute; top: 12px; bottom: 12px; right: 372px; width: 380px; z-index: 20; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); gap: 10px; padding: 16px; border-radius: var(--r-md); background: var(--surface); box-shadow: var(--float); }
-.inspector header { display: flex; align-items: center; justify-content: space-between; }
-.inspector h2 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.015em; }
-.inspector .samples { display: flex; gap: 8px; align-items: center; }
-.inspector .status { margin: 0; color: var(--text-muted); font-size: 12px; }
-.inspector textarea { width: 100%; min-height: 0; resize: none; border: 0; border-radius: var(--r-sm); background: var(--tint); padding: 10px; color: var(--text); font: 12px/1.55 var(--mono); }
-.pip { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
-.drop { display: grid; justify-items: center; gap: 12px; padding: 64px 24px; border: 1.5px dashed var(--border); border-radius: var(--r-md); text-align: center; color: var(--text-muted); }
-.drop h2 { margin: 0; color: var(--text); font-size: 22px; font-weight: 600; letter-spacing: -0.025em; }
-.drop p { margin: 0; }
-.asks { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
 .file { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 8px; border-radius: 8px; background: var(--tint); font-size: 12px; }
 .file small { color: var(--text-muted); font: 11px var(--mono); }
 .file button { display: grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); }
 .file button:hover { background: var(--border); }
-.top .chip, .top h1, .tabs button { white-space: nowrap; }
-.chat-toggle { display: none; }
 
-/* 窄屏：对话栏变成右侧抽屉，顶栏「对话」按钮随时唤回 */
+/* 轻量反馈提示条 */
+.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 80; padding: 7px 14px; border-radius: var(--r-sm); background: var(--accent); color: var(--accent-fg); font-size: 12.5px; box-shadow: var(--float); pointer-events: none; }
+
+/* 响应式断点 */
 @media (max-width: 1100px) {
-  .body, .body.nosessions { grid-template-columns: 200px minmax(0, 1fr); }
-  .body.nosessions { grid-template-columns: minmax(0, 1fr); }
-  .chat-toggle { display: inline-flex; }
-  .top .tabs { display: none; }
-  .chat { position: fixed; top: 52px; right: 0; bottom: 0; width: min(360px, 100vw); transform: translateX(100%); transition: transform 200ms cubic-bezier(0.2, 0, 0, 1); box-shadow: var(--float); z-index: 40; }
-  :root[data-chat-open] .chat { transform: none; }
-  .inspector { right: 12px; }
+  .app[data-artifact-open] .body { grid-template-columns: minmax(320px, 44fr) minmax(400px, 56fr); }
+  .app[data-artifact-open] .sessions { display: none; }
+  .app[data-artifact-open][data-sessions-overlay] .sessions {
+    display: flex; position: fixed; top: 52px; left: 0; bottom: 0; width: 240px; z-index: 45; box-shadow: var(--float);
+  }
 }
-@media (prefers-reduced-motion: reduce) { .chat { transition: none; } }
-@media (max-width: 720px) { .body { grid-template-columns: minmax(0, 1fr); } .sessions { display: none; } .canvas { padding: 16px; } .charts { grid-template-columns: 1fr; } }
+@media (max-width: 860px) {
+  .app[data-artifact-open] .body { grid-template-columns: minmax(0, 1fr); }
+  .app[data-artifact-open] .artifact-panel {
+    position: fixed; top: 52px; inset-inline: 0; bottom: 0; z-index: 40; border-left: 0;
+  }
+}
+@media (max-width: 720px) {
+  .body { grid-template-columns: minmax(0, 1fr); }
+  .sessions { display: none; }
+  .app[data-sessions-overlay] .sessions {
+    display: flex; position: fixed; top: 52px; left: 0; bottom: 0; width: min(260px, 84vw); z-index: 45; box-shadow: var(--float);
+  }
+  .thread { padding: 16px 16px 10px; }
+  .composer { padding: 8px 16px 14px; }
+}
 </style>
 </head>
 <body>
-<div class="app">
+<div class="app" id="app">
   <header class="top">
-    <!-- 预览用的手绘窗口按钮；真实 app 用 titleBarStyle: hiddenInset，左侧留 76px -->
+    <!-- 预览用仿制窗口按钮；生产环境 Mac 使用 titleBarStyle: hiddenInset，左侧预留 76px 安全区 -->
     <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
-    <button class="iconbtn" id="toggle-sessions" aria-label="收起会话列表" title="收起会话列表">{{icon:panel-left}}</button>
-    <h1>Scenix</h1>
-    <div class="tabs" role="tablist">
-      <button role="tab" aria-selected="true" data-view="ui">界面</button>
-      <button role="tab" aria-selected="false" data-view="tokens">基础 Tokens</button>
-    </div>
+    <button type="button" class="iconbtn" id="toggle-sessions" aria-label="收起会话列表" title="收起会话列表">{{icon:panel-left}}</button>
+    <h1 id="top-title">2026 Q3 订单分析</h1>
     <span class="sp"></span>
     <div class="pop-anchor">
-      <button class="chip" id="runtime-chip" aria-expanded="false" aria-haspopup="dialog" title="切换 Runtime、模型和思考强度">Claude Code <small>默认模型 · 中</small>{{icon:chevron-down}}</button>
-      <div class="pop" id="runtime-pop" role="dialog" aria-label="Runtime、模型和思考强度" hidden>
+      <button type="button" class="chip" id="runtime-chip" aria-expanded="false" aria-haspopup="dialog" title="切换 Runtime、模型和思考强度">Claude Code <small>跟随 CLI 默认 · 中</small>{{icon:chevron-down}}</button>
+      <div class="pop" id="runtime-pop" role="dialog" aria-label="Runtime、模型、思考强度与外观" hidden>
         <div class="pop-head"><span>Runtime</span><button type="button" id="redetect" aria-label="重新检测" title="重新检测">{{icon:refresh-cw}}</button></div>
         <div id="rt-list" role="radiogroup" aria-label="Runtime"></div>
         <div class="pop-sep"></div>
         <div id="pop-picker"></div>
         <p class="pop-note" id="pop-note" hidden></p>
-      </div>
-    </div>
-    <button class="chip ghost" id="privacy-btn" aria-expanded="false">{{icon:shield-check}}已发给模型的内容<i class="pip" id="pip"></i></button>
-    <button class="chip ghost chat-toggle" id="chat-toggle" aria-expanded="false">{{icon:message-square}}对话</button>
-    <button class="iconbtn" id="theme" aria-label="切换深浅色" title="切换深浅色">{{icon:moon}}</button>
-  </header>
-
-  <div class="body" id="view-ui">
-    <nav class="sessions" aria-label="会话">
-      <button class="new">{{icon:plus}}新建会话</button>
-      <button class="session" aria-current="true"><b>2026 Q3 订单分析</b><small><i class="dot run"></i>分析中 · 12 秒前</small></button>
-      <button class="session"><b>客户流失原因</b><small><i class="dot wait"></i>等你批准读取文件</small></button>
-      <button class="session"><b>门店周报汇总</b><small><i class="dot done"></i>完成 · 昨天</small></button>
-      <button class="session"><b>广告投放 ROI</b><small><i class="dot"></i>空闲 · 3 天前</small></button>
-    </nav>
-
-    <main class="canvas" aria-label="画布">
-      <div id="canvas-main">
-      <div class="canvas-head">
-        <h2>华东区 8 月销售额环比增长 12%</h2>
-        <span class="sp"></span>
-        <span class="src">{{icon:file-spreadsheet}}<span class="mono">orders-2026q3.csv · 18,420 行</span></span>
-        <button class="btn">导出 CSV</button>
-      </div>
-      <div class="kpis">
-        <div class="card kpi"><span>销售额</span><b>¥2.84M</b><small class="mono good">+12.0% 较上月</small></div>
-        <div class="card kpi"><span>订单数</span><b>18,420</b><small class="mono good">+7.4% 较上月</small></div>
-        <div class="card kpi"><span>客单价</span><b>¥154</b><small class="mono good">+4.3% 较上月</small></div>
-        <div class="card kpi"><span>退款率</span><b>3.1%</b><small class="mono bad">+0.6pt 较上月</small></div>
-      </div>
-      <div class="charts">
-        <div class="card">
-          <h3>5 月以来销售额持续上升，8 月最高</h3>
-          <p class="note">月销售额，单位：万元</p>
-          <svg class="chart" viewBox="0 0 480 200" role="img" aria-label="月销售额折线图，5 月起持续上升，8 月最高 284 万">
-            <g class="grid"><line x1="40" x2="470" y1="20" y2="20"/><line x1="40" x2="470" y1="70" y2="70"/><line x1="40" x2="470" y1="120" y2="120"/><line x1="40" x2="470" y1="170" y2="170"/></g>
-            <text x="34" y="24" text-anchor="end">300</text><text x="34" y="74" text-anchor="end">200</text><text x="34" y="124" text-anchor="end">100</text><text x="34" y="174" text-anchor="end">0</text>
-            <polyline fill="none" stroke="var(--c1)" stroke-width="2.5" stroke-linejoin="round" points="70,72 150,52 230,66 310,46 390,34 450,26"/>
-            <polyline fill="none" stroke="var(--c6)" stroke-width="2" stroke-dasharray="4 4" points="70,96 150,88 230,92 310,84 390,80 450,76"/>
-            <g fill="var(--c1)"><circle cx="70" cy="72" r="3.5"/><circle cx="150" cy="52" r="3.5"/><circle cx="230" cy="66" r="3.5"/><circle cx="310" cy="46" r="3.5"/><circle cx="390" cy="34" r="3.5"/><circle cx="450" cy="26" r="3.5"/></g>
-            <text x="70" y="192" text-anchor="middle">3 月</text><text x="150" y="192" text-anchor="middle">4 月</text><text x="230" y="192" text-anchor="middle">5 月</text><text x="310" y="192" text-anchor="middle">6 月</text><text x="390" y="192" text-anchor="middle">7 月</text><text x="450" y="192" text-anchor="middle">8 月</text>
-            <text x="450" y="16" text-anchor="end" fill="var(--c1)" style="fill:var(--c1)">华东</text><text x="450" y="70" text-anchor="end">全国均值</text>
-          </svg>
-        </div>
-        <div class="card">
-          <h3>华东、华南贡献过半</h3>
-          <p class="note">8 月各区域销售额占比，单位：%</p>
-          <svg class="chart" viewBox="0 0 300 200" role="img" aria-label="区域占比横向条形图：华东 34，华南 22，华北 18，西南 15，其他 11">
-            <g font-size="12"><text x="0" y="28">华东</text><text x="0" y="62">华南</text><text x="0" y="96">华北</text><text x="0" y="130">西南</text><text x="0" y="164">其他</text></g>
-            <rect x="44" y="14" width="204" height="20" rx="4" fill="var(--c1)"/><rect x="44" y="48" width="132" height="20" rx="4" fill="var(--c1)" opacity=".7"/><rect x="44" y="82" width="108" height="20" rx="4" fill="var(--c1)" opacity=".5"/><rect x="44" y="116" width="90" height="20" rx="4" fill="var(--c1)" opacity=".4"/><rect x="44" y="150" width="66" height="20" rx="4" fill="var(--c6)" opacity=".6"/>
-            <g text-anchor="start"><text x="254" y="28">34</text><text x="182" y="62">22</text><text x="158" y="96">18</text><text x="140" y="130">15</text><text x="116" y="164">11</text></g>
-          </svg>
-        </div>
-      </div>
-      <div class="card" style="padding:0">
-        <div style="padding:16px 16px 4px"><h3>退款率最高的 5 个品类</h3><p class="note">最近 30 天，退款订单占该品类订单的比例</p></div>
-        <table>
-          <thead><tr><th>品类</th><th class="n">订单数</th><th class="n">退款率</th><th class="n">退款额</th><th>状态</th></tr></thead>
-          <tbody>
-            <tr><td>运动鞋服</td><td class="n">2,104</td><td class="n">6.8%</td><td class="n">¥41,260</td><td><span class="tag warn">偏高</span></td></tr>
-            <tr><td>小家电</td><td class="n">1,386</td><td class="n">5.2%</td><td class="n">¥38,900</td><td><span class="tag warn">偏高</span></td></tr>
-            <tr><td>家居日用</td><td class="n">1,862</td><td class="n">4.4%</td><td class="n">¥18,540</td><td><span class="tag ok">正常</span></td></tr>
-            <tr><td>美妆</td><td class="n">3,072</td><td class="n">3.9%</td><td class="n">¥22,480</td><td><span class="tag ok">正常</span></td></tr>
-            <tr><td>食品</td><td class="n">4,215</td><td class="n">2.1%</td><td class="n">¥9,730</td><td><span class="tag ok">正常</span></td></tr>
-          </tbody>
-        </table>
-      </div>
-      </div>
-      <div class="drop" id="canvas-empty" hidden>
-        {{icon:file-spreadsheet}}
-        <h2>拖入 CSV 或 Excel 开始分析</h2>
-        <p>也可以直接在右侧提问。数据只在本机解析，发给模型的内容随时可在顶栏查看。</p>
-        <button class="btn primary">选择文件</button>
-        <div class="asks"><button class="chip" data-ask="按日期统计销售额">按日期统计销售额</button><button class="chip" data-ask="对比不同区域的表现">对比不同区域的表现</button><button class="chip" data-ask="找出异常的订单">找出异常的订单</button></div>
-      </div>
-    </main>
-
-    <aside class="chat" aria-label="对话">
-      <div class="thread">
-        <div class="msg user">按区域看 8 月销售额，再看看退款为什么上升</div>
-        <div class="msg ai">
-          <div class="tool">{{icon:check}}csv_describe · orders-2026q3.csv</div>
-          <div class="tool">{{icon:check}}csv_dashboard · 4 个指标，3 张图</div>
-          <p>华东 8 月销售额 ¥2.84M，环比 +12.0%，占全国 34%。退款率从 2.5% 升到 3.1%，主要来自运动鞋服和小家电。</p>
-        </div>
-        <div class="msg user">把退款订单的原始明细也读一下</div>
-        <div class="approval">
-          <p><b>读取项目以外的文件</b></p>
-          <code>~/Downloads/refund-details-2026-08.csv</code>
-          <div class="row"><button class="btn primary">允许一次</button><button class="btn">始终允许所有操作</button><button class="btn">拒绝</button></div>
-        </div>
-      </div>
-      <div class="composer">
-        <div class="box">
-          <div><span class="file" id="file-chip">{{icon:file-spreadsheet}}refund-details-2026-08.csv<small>1.2 MB</small><button type="button" aria-label="移除 refund-details-2026-08.csv" id="file-remove">{{icon:x}}</button></span></div>
-          <textarea id="ask" rows="2" placeholder="问点什么，或拖入 CSV / Excel"></textarea>
-          <div class="bar">
-            <button class="chip ghost">{{icon:plus}}附件</button>
-            <span class="sp"></span>
-            <button class="send" aria-label="发送">{{icon:arrow-up}}</button>
+        <div class="pop-sep"></div>
+        <div class="pop-theme-row">
+          <div class="pop-theme-head"><span>外观</span><kbd>Ctrl/Cmd + Shift + L</kbd></div>
+          <div class="seg" role="radiogroup" aria-label="外观主题" id="theme-seg">
+            <label><input type="radio" name="theme-mode" value="light" checked><span>浅色</span></label>
+            <label><input type="radio" name="theme-mode" value="dark"><span>深色</span></label>
           </div>
         </div>
       </div>
-    </aside>
+    </div>
+  </header>
 
-    <aside class="inspector" id="inspector" aria-label="已发给模型的内容" hidden>
-      <header><h2>已发给模型的内容</h2><button class="btn" id="inspector-close">收起</button></header>
-      <label class="samples"><input type="checkbox" id="samples">发送少量样本行</label>
-      <p class="status" id="req-status">最近一条请求 · HTTP 200</p>
-      <textarea id="req-body" aria-label="请求内容" spellcheck="false" readonly></textarea>
-    </aside>
-  </div>
+  <div class="body" id="workspace-body">
+    <div class="sessions-scrim" id="sessions-scrim" aria-hidden="true"></div>
+    <nav class="sessions" aria-label="会话" id="sessions-nav">
+      <button type="button" class="new" id="new-chat-btn">{{icon:plus}}新建对话</button>
+      <div id="session-list" style="display:grid;gap:2px"></div>
+    </nav>
 
-  <div class="tokens" id="view-tokens" hidden>
-    <section>
-      <h2>颜色</h2>
-      <p class="lead">oklch 定义，近似 hex 仅供对照。切换右上角深浅色可对比两套值。</p>
-      <div class="swatches" id="swatches"></div>
-    </section>
-    <section>
-      <h2>图表分类色</h2>
-      <p class="lead">≤ 6 色，第一个是 accent。语义色（成功、警告、危险）不进分类色。</p>
-      <div class="swatches" id="chartsw"></div>
-    </section>
-    <section>
-      <h2>字体与字号</h2>
-      <p class="lead">macOS 上用系统字体（拉丁 SF，中文苹方），其他平台回退 Inter Tight 加思源黑体（均内置，中文子集化）；数字、路径用系统等宽，回退 JetBrains Mono，数据列 tabular-nums。标题字重 600、字距收紧。</p>
-      <div class="scale">
-        <div><small>32 / 600</small><span style="font-size:32px;font-weight:600;letter-spacing:-0.035em">¥2.84M 华东销售额</span></div>
-        <div><small>22 / 600</small><span style="font-size:22px;font-weight:600;letter-spacing:-0.025em">8 月销售额环比增长 12%</span></div>
-        <div><small>16 / 400</small><span style="font-size:16px">首屏、弹窗里的正文与按钮</span></div>
-        <div><small>13 / 400</small><span style="font-size:13px">主界面正文：对话、表单标签、侧栏（macOS 原生控件的基准字号）</span></div>
-        <div><small>12.5 / 400</small><span style="font-size:12.5px">表格单元格、次要说明 orders-2026q3.csv</span></div>
-        <div><small>12 / 400</small><span style="font-size:12px;color:var(--text-muted)">图表刻度、状态标签、脚注 18,420 行</span></div>
-        <div><small>12 / mono</small><span class="mono" style="font-size:12px">/opt/homebrew/bin/claude  2.1.312  ¥1,284,060.50</span></div>
+    <main class="chat" aria-label="对话" id="chat-pane">
+      <div class="thread" id="thread-scroll"></div>
+      <div class="composer">
+        <div class="composer-inner">
+          <div class="box">
+            <div class="composer-files" id="composer-files" hidden></div>
+            <div class="input-wrap">
+              <textarea id="ask" rows="2" aria-label="输入分析问题"></textarea>
+              <div class="ghost-overlay" id="ghost-overlay" aria-hidden="true">
+                <span class="ghost-text" id="ghost-text">按区域对比 8 月销售额与退款率变化</span>
+                <span class="ghost-hint"><kbd>Tab</kbd> / <kbd>→</kbd></span>
+              </div>
+            </div>
+            <div class="bar">
+              <button type="button" class="chip ghost" id="attach-btn">{{icon:plus}}附件</button>
+              <input type="file" id="file-input" accept=".csv,.xlsx,.xls" multiple hidden>
+              <span class="sp"></span>
+              <button type="button" class="send" id="send-btn" aria-label="发送">{{icon:arrow-up}}</button>
+            </div>
+          </div>
+        </div>
       </div>
-    </section>
-    <section>
-      <h2>圆角与间距</h2>
-      <p class="lead">圆角：控件 8、卡片 12、弹窗 20。间距 4 的倍数。分层靠 hairline（0.5px 低对比描边）加极淡的双层阴影，浮层阴影更深；顶栏和侧栏半透明毛玻璃。</p>
-      <div class="radii"><div style="border-radius:8px">8 · 控件</div><div style="border-radius:12px">12 · 卡片</div><div style="border-radius:20px">20 · 弹窗</div></div>
-      <div class="spaces" style="margin-top:20px" id="spaces"></div>
-    </section>
+    </main>
+
+    <aside class="artifact-panel" aria-label="可视化产出" id="artifact-panel">
+      <header class="artifact-header">
+        <div class="artifact-title-group">
+          <div class="artifact-switcher-anchor" id="artifact-switcher-wrap"></div>
+          <span class="artifact-source" id="artifact-source"></span>
+        </div>
+        <span class="sp"></span>
+        <div class="artifact-actions">
+          <button type="button" class="btn" id="export-csv-btn">导出 CSV</button>
+          <button type="button" class="iconbtn" id="fullscreen-btn" aria-label="全屏" title="全屏">{{icon:maximize-2}}</button>
+          <button type="button" class="iconbtn" id="close-artifact-btn" aria-label="关闭" title="关闭">{{icon:x}}</button>
+        </div>
+      </header>
+      <div class="artifact-body-scroll" id="artifact-body"></div>
+    </aside>
   </div>
 </div>
+<div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
+
 <script>
 {{include:../../onboarding/prototypes/shared.js}}
 const root = document.documentElement;
-const safe = fn => { try { return fn(); } catch { return null; } };
+const app = document.getElementById('app');
 const $ = id => document.getElementById(id);
-const moon = `{{icon:moon}}`, sun = `{{icon:sun}}`, chev = `{{icon:chevron-down}}`;
-const shown = { runtime: 'claude-code' };
+
+const ICONS = {
+  chevronDown: `{{icon:chevron-down}}`,
+  chevronRight: `{{icon:chevron-right}}`,
+  check: `{{icon:check}}`,
+  barChart: `{{icon:bar-chart-2}}`,
+  file: `{{icon:file-spreadsheet}}`,
+  maximize: `{{icon:maximize-2}}`,
+  minimize: `{{icon:minimize-2}}`,
+  x: `{{icon:x}}`,
+  claude: `{{brand:claude}}`,
+  codex: `{{brand:codex}}`,
+  agy: `{{brand:antigravity}}`,
+  pi: `{{brand:pi}}`,
+  terminal: `{{icon:terminal}}`,
+  sparkles: `{{icon:sparkles}}`
+};
+
+/* ---------- 示例数据源 ---------- */
+const ARTIFACTS = {
+  'v1-orders': {
+    id: 'v1-orders',
+    version: 'v1',
+    title: '8 月全区域销售额环比增长 12%',
+    sourceFile: 'orders-2026q3.csv',
+    meta: 'orders-2026q3.csv · 4 项指标 · 2 张图表 · 数据表',
+    kpis: [
+      { label: '全区销售额', value: '¥8.35M', delta: '+9.2% 较上月', sentiment: 'good' },
+      { label: '总订单数', value: '54,180', delta: '+6.1% 较上月', sentiment: 'good' },
+      { label: '客单价', value: '¥154', delta: '+2.9% 较上月', sentiment: 'good' },
+      { label: '整体退款率', value: '2.7%', delta: '+0.2pt 较上月', sentiment: 'bad' }
+    ],
+    charts: [
+      {
+        title: '5 月以来全区域销售额持续走高，8 月创新高',
+        note: '全区域月销售额，单位：万元',
+        svg: `<svg class="chart" viewBox="0 0 480 200" role="img" aria-label="全区域月销售额折线图，8 月达 835 万">
+          <g class="grid"><line x1="40" x2="470" y1="20" y2="20"/><line x1="40" x2="470" y1="70" y2="70"/><line x1="40" x2="470" y1="120" y2="120"/><line x1="40" x2="470" y1="170" y2="170"/></g>
+          <text x="34" y="24" text-anchor="end">900</text><text x="34" y="74" text-anchor="end">600</text><text x="34" y="124" text-anchor="end">300</text><text x="34" y="174" text-anchor="end">0</text>
+          <polyline fill="none" stroke="var(--c1)" stroke-width="2.5" stroke-linejoin="round" points="70,82 150,68 230,74 310,56 390,42 450,30"/>
+          <polyline fill="none" stroke="var(--c6)" stroke-width="2" stroke-dasharray="4 4" points="70,118 150,114 230,110 310,104 390,98 450,94"/>
+          <g fill="var(--c1)"><circle cx="70" cy="82" r="3.5"/><circle cx="150" cy="68" r="3.5"/><circle cx="230" cy="74" r="3.5"/><circle cx="310" cy="56" r="3.5"/><circle cx="390" cy="42" r="3.5"/><circle cx="450" cy="30" r="3.5"/></g>
+          <text x="70" y="192" text-anchor="middle">3 月</text><text x="150" y="192" text-anchor="middle">4 月</text><text x="230" y="192" text-anchor="middle">5 月</text><text x="310" y="192" text-anchor="middle">6 月</text><text x="390" y="192" text-anchor="middle">7 月</text><text x="450" y="192" text-anchor="middle">8 月</text>
+          <text x="450" y="20" text-anchor="end" style="fill:var(--c1)">总销售额</text><text x="450" y="88" text-anchor="end">去年同期</text>
+        </svg>`
+      },
+      {
+        title: '华东、华南贡献 56% 销售额',
+        note: '8 月各区域销售额占比，单位：%',
+        svg: `<svg class="chart" viewBox="0 0 300 200" role="img" aria-label="区域占比横向条形图：华东 34，华南 22，华北 18，西南 15，其他 11">
+          <g font-size="12"><text x="0" y="28">华东</text><text x="0" y="62">华南</text><text x="0" y="96">华北</text><text x="0" y="130">西南</text><text x="0" y="164">其他</text></g>
+          <rect x="44" y="14" width="204" height="20" rx="4" fill="var(--c1)"/><rect x="44" y="48" width="132" height="20" rx="4" fill="var(--c1)" opacity=".7"/><rect x="44" y="82" width="108" height="20" rx="4" fill="var(--c1)" opacity=".5"/><rect x="44" y="116" width="90" height="20" rx="4" fill="var(--c1)" opacity=".4"/><rect x="44" y="150" width="66" height="20" rx="4" fill="var(--c6)" opacity=".6"/>
+          <g text-anchor="start"><text x="254" y="28">34</text><text x="182" y="62">22</text><text x="158" y="96">18</text><text x="140" y="130">15</text><text x="116" y="164">11</text></g>
+        </svg>`
+      }
+    ],
+    tableTitle: '8 月五大区域销售表现',
+    tableNote: '按销售额降序排列，含环比与退款指标',
+    compactColumns: [
+      { key: 'region', label: '区域' },
+      { key: 'orders', label: '订单数', numeric: true },
+      { key: 'gmv', label: '销售额', numeric: true },
+      { key: 'mom', label: '环比', numeric: true },
+      { key: 'status', label: '状态', isTag: true }
+    ],
+    fullColumns: [
+      { key: 'region', label: '区域' },
+      { key: 'city', label: '核心城市' },
+      { key: 'orders', label: '订单数', numeric: true },
+      { key: 'gmv', label: '销售额', numeric: true },
+      { key: 'aov', label: '客单价', numeric: true },
+      { key: 'mom', label: '环比', numeric: true },
+      { key: 'refund', label: '退款率', numeric: true },
+      { key: 'status', label: '状态', isTag: true }
+    ],
+    rows: [
+      { region: '华东', city: '上海 · 杭州', orders: '18,420', gmv: '¥2.84M', aov: '¥154', mom: '+12.0%', refund: '3.1%', status: { text: '关注退款', cls: 'warn' } },
+      { region: '华南', city: '深圳 · 广州', orders: '12,050', gmv: '¥1.84M', aov: '¥153', mom: '+8.4%', refund: '2.2%', status: { text: '正常', cls: 'ok' } },
+      { region: '华北', city: '北京 · 天津', orders: '9,640', gmv: '¥1.50M', aov: '¥156', mom: '+6.7%', refund: '2.4%', status: { text: '正常', cls: 'ok' } },
+      { region: '西南', city: '成都 · 重庆', orders: '8,110', gmv: '¥1.25M', aov: '¥154', mom: '+9.5%', refund: '2.5%', status: { text: '正常', cls: 'ok' } },
+      { region: '其他', city: '武汉 · 西安', orders: '5,960', gmv: '¥0.92M', aov: '¥154', mom: '+5.1%', refund: '2.0%', status: { text: '正常', cls: 'ok' } }
+    ]
+  },
+  'v2-refund': {
+    id: 'v2-refund',
+    version: 'v2',
+    title: '华东区退款率按品类拆解',
+    sourceFile: 'orders-2026q3.csv',
+    meta: 'orders-2026q3.csv · 4 项指标 · 2 张图表 · 数据表',
+    kpis: [
+      { label: '销售额', value: '¥2.84M', delta: '+12.0% 较上月', sentiment: 'good' },
+      { label: '订单数', value: '18,420', delta: '+7.4% 较上月', sentiment: 'good' },
+      { label: '客单价', value: '¥154', delta: '+4.3% 较上月', sentiment: 'good' },
+      { label: '退款率', value: '3.1%', delta: '+0.6pt 较上月', sentiment: 'bad' }
+    ],
+    charts: [
+      {
+        title: '华东销售额高于全国均值，8 月达 ¥2.84M',
+        note: '月销售额，单位：万元',
+        svg: `<svg class="chart" viewBox="0 0 480 200" role="img" aria-label="华东与全国均值月销售额折线图，8 月达 284 万">
+          <g class="grid"><line x1="40" x2="470" y1="20" y2="20"/><line x1="40" x2="470" y1="70" y2="70"/><line x1="40" x2="470" y1="120" y2="120"/><line x1="40" x2="470" y1="170" y2="170"/></g>
+          <text x="34" y="24" text-anchor="end">300</text><text x="34" y="74" text-anchor="end">200</text><text x="34" y="124" text-anchor="end">100</text><text x="34" y="174" text-anchor="end">0</text>
+          <polyline fill="none" stroke="var(--c1)" stroke-width="2.5" stroke-linejoin="round" points="70,72 150,52 230,66 310,46 390,34 450,26"/>
+          <polyline fill="none" stroke="var(--c6)" stroke-width="2" stroke-dasharray="4 4" points="70,96 150,88 230,92 310,84 390,80 450,76"/>
+          <g fill="var(--c1)"><circle cx="70" cy="72" r="3.5"/><circle cx="150" cy="52" r="3.5"/><circle cx="230" cy="66" r="3.5"/><circle cx="310" cy="46" r="3.5"/><circle cx="390" cy="34" r="3.5"/><circle cx="450" cy="26" r="3.5"/></g>
+          <text x="70" y="192" text-anchor="middle">3 月</text><text x="150" y="192" text-anchor="middle">4 月</text><text x="230" y="192" text-anchor="middle">5 月</text><text x="310" y="192" text-anchor="middle">6 月</text><text x="390" y="192" text-anchor="middle">7 月</text><text x="450" y="192" text-anchor="middle">8 月</text>
+          <text x="450" y="16" text-anchor="end" style="fill:var(--c1)">华东</text><text x="450" y="70" text-anchor="end">全国均值</text>
+        </svg>`
+      },
+      {
+        title: '运动鞋服与小家电占华东退款额 61%',
+        note: '各品类占总退款额比例，单位：%',
+        svg: `<svg class="chart" viewBox="0 0 300 200" role="img" aria-label="华东退款额品类占比：运动鞋服 32%，小家电 29%，美妆 17%，家居 14%，食品 8%">
+          <g font-size="12"><text x="0" y="28">鞋服</text><text x="0" y="62">家电</text><text x="0" y="96">美妆</text><text x="0" y="130">家居</text><text x="0" y="164">食品</text></g>
+          <rect x="44" y="14" width="192" height="20" rx="4" fill="var(--c4)"/><rect x="44" y="48" width="174" height="20" rx="4" fill="var(--c2)"/><rect x="44" y="82" width="102" height="20" rx="4" fill="var(--c1)" opacity=".65"/><rect x="44" y="116" width="84" height="20" rx="4" fill="var(--c1)" opacity=".45"/><rect x="44" y="150" width="48" height="20" rx="4" fill="var(--c6)" opacity=".6"/>
+          <g text-anchor="start"><text x="242" y="28">32</text><text x="224" y="62">29</text><text x="152" y="96">17</text><text x="134" y="130">14</text><text x="98" y="164">8</text></g>
+        </svg>`
+      }
+    ],
+    tableTitle: '退款率最高的 5 个品类',
+    tableNote: '最近 30 天，退款订单占该品类订单的比例',
+    compactColumns: [
+      { key: 'category', label: '品类' },
+      { key: 'orders', label: '订单数', numeric: true },
+      { key: 'rate', label: '退款率', numeric: true },
+      { key: 'amount', label: '退款额', numeric: true },
+      { key: 'status', label: '状态', isTag: true }
+    ],
+    fullColumns: [
+      { key: 'category', label: '品类' },
+      { key: 'area', label: '主力区域' },
+      { key: 'orders', label: '订单数', numeric: true },
+      { key: 'gmv', label: '销售额', numeric: true },
+      { key: 'rate', label: '退款率', numeric: true },
+      { key: 'amount', label: '退款额', numeric: true },
+      { key: 'reason', label: '主要原因' },
+      { key: 'status', label: '状态', isTag: true }
+    ],
+    rows: [
+      { category: '运动鞋服', area: '上海 · 杭州', orders: '2,104', gmv: '¥606,760', rate: '6.8%', amount: '¥41,260', reason: '尺码偏小换货', status: { text: '偏高', cls: 'warn' } },
+      { category: '小家电', area: '苏州 · 南京', orders: '1,386', gmv: '¥748,070', rate: '5.2%', amount: '¥38,900', reason: '配件破损退回', status: { text: '偏高', cls: 'warn' } },
+      { category: '家居日用', area: '杭州 · 宁波', orders: '1,862', gmv: '¥421,360', rate: '4.4%', amount: '¥18,540', reason: '物流延迟取消', status: { text: '正常', cls: 'ok' } },
+      { category: '美妆', area: '上海 · 南京', orders: '3,072', gmv: '¥576,410', rate: '3.9%', amount: '¥22,480', reason: '临期批次退款', status: { text: '正常', cls: 'ok' } },
+      { category: '食品', area: '全华东', orders: '4,215', gmv: '¥463,330', rate: '2.1%', amount: '¥9,730', reason: '包装挤压', status: { text: '正常', cls: 'ok' } }
+    ]
+  },
+  'v1-churn': {
+    id: 'v1-churn',
+    version: 'v1',
+    title: '高价值客户近 90 天续约率下滑 8.4%',
+    sourceFile: 'customers-retention-2026q3.csv',
+    meta: 'customers-retention-2026q3.csv · 3 项指标 · 1 张图表 · 数据表',
+    kpis: [
+      { label: '活跃订阅户', value: '3,412', delta: '-3.8% 较上季', sentiment: 'bad' },
+      { label: '90 天续约率', value: '78.6%', delta: '-8.4pt 较上季', sentiment: 'bad' },
+      { label: '次月召回率', value: '24.1%', delta: '+2.3pt 较上季', sentiment: 'good' }
+    ],
+    charts: [
+      {
+        title: '次月未完成首次导出是流失主因',
+        note: '流失群体行为触发分布，单位：%',
+        svg: `<svg class="chart" viewBox="0 0 420 180" role="img" aria-label="流失归因分布条形图">
+          <g font-size="12"><text x="0" y="28">未首导</text><text x="0" y="64">超时报错</text><text x="0" y="100">仅单次</text><text x="0" y="136">竞品迁移</text></g>
+          <rect x="64" y="14" width="260" height="20" rx="4" fill="var(--c4)"/><rect x="64" y="50" width="170" height="20" rx="4" fill="var(--c2)"/><rect x="64" y="86" width="110" height="20" rx="4" fill="var(--c1)" opacity=".6"/><rect x="64" y="122" width="60" height="20" rx="4" fill="var(--c6)" opacity=".6"/>
+          <g text-anchor="start"><text x="332" y="28">46%</text><text x="242" y="64">30%</text><text x="182" y="100">19%</text><text x="132" y="136">5%</text></g>
+        </svg>`
+      }
+    ],
+    tableTitle: '重点流失风险客群明细',
+    tableNote: '按预测流失风险由高到低排序',
+    compactColumns: [
+      { key: 'tier', label: '客群分层' },
+      { key: 'count', label: '客户数', numeric: true },
+      { key: 'risk', label: '流失率', numeric: true },
+      { key: 'status', label: '状态', isTag: true }
+    ],
+    fullColumns: [
+      { key: 'tier', label: '客群分层' },
+      { key: 'industry', label: '主要行业' },
+      { key: 'count', label: '客户数', numeric: true },
+      { key: 'arr', label: '年经常收入', numeric: true },
+      { key: 'risk', label: '流失率', numeric: true },
+      { key: 'status', label: '状态', isTag: true }
+    ],
+    rows: [
+      { tier: '成长版 · 华东', industry: '消费零售', count: '418', arr: '¥1.25M', risk: '28.4%', status: { text: '偏高', cls: 'warn' } },
+      { tier: '专业版 · 华南', industry: '跨境电商', count: '264', arr: '¥1.58M', risk: '19.1%', status: { text: '偏高', cls: 'warn' } },
+      { tier: '企业版 · 华北', industry: 'SaaS 服务', count: '92', arr: '¥2.10M', risk: '7.6%', status: { text: '正常', cls: 'ok' } }
+    ]
+  },
+  'v1-stores': {
+    id: 'v1-stores',
+    version: 'v1',
+    title: '华南直营门店周末客单提升 14%',
+    sourceFile: 'stores-weekly-w35.xlsx',
+    meta: 'stores-weekly-w35.xlsx · 3 项指标 · 1 张图表 · 数据表',
+    kpis: [
+      { label: '周总营收', value: '¥1.92M', delta: '+14.0% 周环比', sentiment: 'good' },
+      { label: '进店转化率', value: '23.4%', delta: '+1.8pt 周环比', sentiment: 'good' },
+      { label: '客单价', value: '¥318', delta: '+6.2% 周环比', sentiment: 'good' }
+    ],
+    charts: [
+      {
+        title: '周五至周日贡献全周 58% 门店营收',
+        note: '第 35 周每日销售额，单位：万元',
+        svg: `<svg class="chart" viewBox="0 0 420 180" role="img" aria-label="每日营收柱状图">
+          <g class="grid"><line x1="36" x2="404" y1="20" y2="20"/><line x1="36" x2="404" y1="80" y2="80"/><line x1="36" x2="404" y1="140" y2="140"/></g>
+          <rect x="52" y="102" width="28" height="38" rx="4" fill="var(--c6)"/><rect x="102" y="96" width="28" height="44" rx="4" fill="var(--c6)"/><rect x="152" y="92" width="28" height="48" rx="4" fill="var(--c6)"/><rect x="202" y="88" width="28" height="52" rx="4" fill="var(--c6)"/><rect x="252" y="54" width="28" height="86" rx="4" fill="var(--c1)"/><rect x="302" y="28" width="28" height="112" rx="4" fill="var(--c1)"/><rect x="352" y="38" width="28" height="102" rx="4" fill="var(--c1)"/>
+          <g text-anchor="middle"><text x="66" y="160">一</text><text x="116" y="160">二</text><text x="166" y="160">三</text><text x="216" y="160">四</text><text x="266" y="160">五</text><text x="316" y="160">六</text><text x="366" y="160">日</text></g>
+        </svg>`
+      }
+    ],
+    tableTitle: '重点门店周报汇总',
+    tableNote: '华南 4 家直营示范店第 35 周指标',
+    compactColumns: [
+      { key: 'store', label: '门店' },
+      { key: 'gmv', label: '周营收', numeric: true },
+      { key: 'wow', label: '周环比', numeric: true },
+      { key: 'status', label: '状态', isTag: true }
+    ],
+    fullColumns: [
+      { key: 'store', label: '门店' },
+      { key: 'city', label: '城市' },
+      { key: 'traffic', label: '客流', numeric: true },
+      { key: 'gmv', label: '周营收', numeric: true },
+      { key: 'wow', label: '周环比', numeric: true },
+      { key: 'status', label: '状态', isTag: true }
+    ],
+    rows: [
+      { store: '万象天地旗舰店', city: '深圳', traffic: '4,820', gmv: '¥682,400', wow: '+18.5%', status: { text: '达标', cls: 'ok' } },
+      { store: '天河城店', city: '广州', traffic: '4,110', gmv: '¥541,200', wow: '+14.2%', status: { text: '达标', cls: 'ok' } },
+      { store: '海雅缤纷城店', city: '深圳', traffic: '3,290', gmv: '¥406,100', wow: '+11.0%', status: { text: '达标', cls: 'ok' } },
+      { store: '正佳广场店', city: '广州', traffic: '2,650', gmv: '¥290,300', wow: '+7.6%', status: { text: '正常', cls: 'ok' } }
+    ]
+  }
+};
+
+const SESSIONS = [
+  {
+    id: 's1',
+    title: '2026 Q3 订单分析',
+    statusText: '分析中 · 12 秒前',
+    dot: 'run',
+    ghostPrompt: '按区域对比 8 月销售额与退款率变化',
+    turns: [
+      {
+        question: '按区域看 8 月销售额，再看看退款为什么上升',
+        tools: ['csv_describe · orders-2026q3.csv', 'csv_dashboard · 4 个指标，2 张图'],
+        answer: '华东 8 月销售额 ¥2.84M，环比 +12.0%，占全国 34%。退款率从 2.5% 升到 3.1%，主要来自运动鞋服和小家电。',
+        artifactId: 'v1-orders'
+      },
+      {
+        question: '进一步拆解华东区各品类的退款率变化',
+        tools: ['csv_query · refund_rate_by_category'],
+        answer: '运动鞋服（6.8%）和小家电（5.2%）贡献了华东 61% 的退款额，主要原因为尺码偏小换货与配件破损退回。',
+        artifactId: 'v2-refund'
+      }
+    ],
+    approval: null
+  },
+  {
+    id: 's2',
+    title: '客户流失原因',
+    statusText: '等你批准读取文件',
+    dot: 'wait',
+    ghostPrompt: '对比首周完成数据导出的客户 90 天留存率',
+    turns: [
+      {
+        question: '统计近 90 天高价值客户续约率下滑的主要触发原因',
+        tools: ['csv_describe · customers-retention-2026q3.csv', 'csv_dashboard · 3 个指标，1 张图'],
+        answer: '近 90 天续约率由 87.0% 降至 78.6%，46% 的流失用户停留在导入后未完成首次导出。',
+        artifactId: 'v1-churn'
+      },
+      {
+        question: '把退款与工单原始明细也结合读一下'
+      }
+    ],
+    approval: {
+      title: '读取项目以外的文件',
+      path: '~/Downloads/refund-details-2026-08.csv',
+      decision: null
+    }
+  },
+  {
+    id: 's3',
+    title: '门店周报汇总',
+    statusText: '已完成 · 昨天',
+    dot: 'done',
+    ghostPrompt: '生成各门店第 36 周重点备货建议表',
+    turns: [
+      {
+        question: '汇总华南直营门店第 35 周客流与客单变化',
+        tools: ['xlsx_parse · stores-weekly-w35.xlsx', 'csv_dashboard · 3 个指标，1 张图'],
+        answer: '华南 4 家示范店第 35 周总营收 ¥1.92M，周环比 +14.0%；周末三天占全周营收 58%。',
+        artifactId: 'v1-stores'
+      }
+    ],
+    approval: null
+  },
+  {
+    id: 's4',
+    title: '广告投放 ROI',
+    statusText: '空闲 · 3 天前',
+    dot: '',
+    ghostPrompt: '对比信息流与搜索渠道的获客成本趋势',
+    turns: [
+      {
+        question: '上月哪条投放渠道 ROI 最低，先给出文字排查建议',
+        tools: ['csv_describe · ad-spend-aug.csv'],
+        answer: '华东品牌关键词搜索渠道 8 月 CPC 上涨 22%，导致 ROI 从 3.4 降至 2.1；建议先拆出高退款品类投放组单独核算净 ROI，无需重新出图。'
+      }
+    ],
+    approval: null
+  }
+];
+
+/* ---------- 全局状态（空会话与历史切换不丢失草稿） ---------- */
+const state = {
+  currentSessionId: 's1',     // null 表示「新建对话」空会话首页
+  activeArtifactId: null,     // 默认关闭右侧边栏，处于纯对话态
+  fullscreen: false,
+  sessionsCollapsed: false,
+  sessionsOverlay: false,
+  runtime: 'claude-code',
+  isComposing: false,
+  drafts: { '': '' },
+  attachments: {
+    '': [],
+    's1': [],
+    's2': [{ id: 'f-refund', name: 'refund-details-2026-08.csv', size: '1.2 MB' }],
+    's3': [],
+    's4': []
+  },
+  newCounter: 1
+};
+
+const currentSession = () => SESSIONS.find(s => s.id === state.currentSessionId) || null;
+const sessionArtifacts = () => {
+  const s = currentSession();
+  if (!s) return [];
+  return s.turns.map(t => t.artifactId).filter(Boolean).map(id => ARTIFACTS[id]).filter(Boolean);
+};
+
+/* ---------- Toast 轻提示 ---------- */
+let toastTimer = null;
+function showToast(msg) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 2200);
+}
+
+/* ---------- 同步外观主题 & 布局属性 ---------- */
+function syncAppAttributes() {
+  app.toggleAttribute('data-artifact-open', Boolean(state.activeArtifactId));
+  app.toggleAttribute('data-artifact-fullscreen', Boolean(state.activeArtifactId && state.fullscreen));
+  app.toggleAttribute('data-sessions-collapsed', state.sessionsCollapsed);
+  app.toggleAttribute('data-sessions-overlay', state.sessionsOverlay);
+  $('toggle-sessions').setAttribute('aria-label', (state.sessionsCollapsed || (window.innerWidth <= 720 && !state.sessionsOverlay)) ? '展开会话列表' : '收起会话列表');
+}
+
+function setTheme(theme) {
+  root.dataset.theme = theme === 'dark' ? 'dark' : 'light';
+  document.querySelectorAll('#theme-seg input').forEach(inp => {
+    inp.checked = inp.value === root.dataset.theme;
+  });
+}
+
+/* ---------- RuntimePopover ---------- */
+const RT_ICON = {
+  claude: ICONS.claude,
+  codex: ICONS.codex,
+  agy: ICONS.agy,
+  pi: ICONS.pi,
+  terminal: ICONS.terminal,
+  sparkles: ICONS.sparkles
+};
 
 function chipLabel() {
-  const rt = RUNTIMES[shown.runtime];
-  const choice = pick(shown.runtime);
+  const rt = RUNTIMES[state.runtime];
+  const choice = pick(state.runtime);
   const model = rt.models.find(m => m.id === choice.model);
   const level = model.reasoning ? LEVELS.find(([key]) => key === choice.level)?.[1] : '';
-  return `${rt.name} <small>${model.name}${level ? ' · ' + level : ''}</small>${chev}`;
+  return `${rt.name} <small>${model.name}${level ? ' · ' + level : ''}</small>${ICONS.chevronDown}`;
 }
-const RT_ICON = { claude: `{{brand:claude}}`, codex: `{{brand:codex}}`, agy: `{{brand:antigravity}}`, pi: `{{brand:pi}}`, terminal: `{{icon:terminal}}`, sparkles: `{{icon:sparkles}}`, check: `{{icon:check}}`, chevron: `{{icon:chevron-down}}` };
+
 function drawPopover() {
   $('rt-list').innerHTML = Object.entries(RUNTIMES).map(([id, rt]) => {
     const ready = Boolean(rt.version);
-    const on = id === shown.runtime;
+    const on = id === state.runtime;
     const meta = ready ? `<small class="mono">${rt.version}</small>` : `<small>未连接</small>`;
     const icon = { builtin: RT_ICON.sparkles, 'claude-code': RT_ICON.claude, codex: RT_ICON.codex, agy: RT_ICON.agy, pi: RT_ICON.pi }[id] ?? RT_ICON.terminal;
-    return `<div class="rt-row${ready ? '' : ' off'}" role="radio" tabindex="0" aria-checked="${on}" data-id="${id}">${icon}<b>${rt.name}</b>${meta}<span class="ck">${on ? RT_ICON.check : ''}</span></div>`;
+    return `<div class="rt-row${ready ? '' : ' off'}" role="radio" tabindex="0" aria-checked="${on}" data-id="${id}">${icon}<b>${rt.name}</b>${meta}<span class="ck">${on ? ICONS.check : ''}</span></div>`;
   }).join('');
   $('rt-list').querySelectorAll('.rt-row').forEach(r => {
-    const choose = () => { shown.runtime = r.dataset.id; drawPopover(); };
+    const choose = () => { state.runtime = r.dataset.id; drawPopover(); };
     r.addEventListener('click', choose);
     r.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); } });
   });
-  $('pop-picker').innerHTML = pickerHTML(shown.runtime);
+  $('pop-picker').innerHTML = pickerHTML(state.runtime);
   const sel = $('pop-picker').querySelector('select');
-  sel.outerHTML = `<span class="sel">${sel.outerHTML}${RT_ICON.chevron}</span>`;
+  sel.outerHTML = `<span class="sel">${sel.outerHTML}${ICONS.chevronDown}</span>`;
   bindPicker($('pop-picker').firstElementChild, () => { $('runtime-chip').innerHTML = chipLabel(); });
-  const why = RUNTIMES[shown.runtime].why;
+  const why = RUNTIMES[state.runtime].why;
   $('pop-note').hidden = !why;
   $('pop-note').textContent = why ?? '';
   $('runtime-chip').innerHTML = chipLabel();
 }
+
 function setPopover(open) {
   $('runtime-pop').hidden = !open;
-  $('runtime-chip').setAttribute('aria-expanded', open);
+  $('runtime-chip').setAttribute('aria-expanded', String(open));
 }
-$('runtime-chip').addEventListener('click', e => { e.stopPropagation(); setPopover($('runtime-pop').hidden); });
-$('runtime-pop').addEventListener('click', e => e.stopPropagation());
-document.addEventListener('click', () => setPopover(false));
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { setPopover(false); setInspector(false); } });
 
-const rows = [['2026-08-01', '华东', 1280.5], ['2026-08-01', '华南', 960], ['2026-08-02', '华东', 1342.8]];
-function drawRequest() {
-  const body = {
-    model: 'claude-code · 跟随 CLI 默认',
-    question: '按区域看 8 月销售额，再看看退款为什么上升',
-    dataset: { name: 'orders-2026q3.csv', rows: 18420, columns: [{ name: '日期', type: 'date' }, { name: '区域', type: 'string' }, { name: '金额', type: 'number' }] },
-    samples: $('samples').checked ? rows : []
-  };
-  $('req-body').value = JSON.stringify(body, null, 2);
-}
-function setInspector(open) {
-  $('inspector').hidden = !open;
-  $('privacy-btn').setAttribute('aria-expanded', open);
-  if (open) $('pip').hidden = true;
-}
-$('privacy-btn').addEventListener('click', e => { e.stopPropagation(); setPopover(false); setInspector($('inspector').hidden); });
-$('inspector-close').addEventListener('click', () => setInspector(false));
-$('samples').addEventListener('change', drawRequest);
+/* ---------- 左侧会话栏渲染 ---------- */
+function renderSessions() {
+  $('session-list').innerHTML = SESSIONS.map(s => {
+    const current = s.id === state.currentSessionId ? ' aria-current="true"' : '';
+    const dotCls = s.dot ? `dot ${s.dot}` : 'dot';
+    return `<button type="button" class="session" data-session-id="${s.id}"${current}><b>${escapeHtml(s.title)}</b><small><i class="${dotCls}"></i>${escapeHtml(s.statusText)}</small></button>`;
+  }).join('');
 
-$('chat-toggle').addEventListener('click', () => {
-  const open = !root.hasAttribute('data-chat-open');
-  root.toggleAttribute('data-chat-open', open);
-  $('chat-toggle').setAttribute('aria-expanded', open);
-});
-function showCanvas(empty) {
-  $('canvas-main').hidden = empty;
-  $('canvas-empty').hidden = !empty;
-}
-document.querySelectorAll('.session').forEach(item => item.addEventListener('click', () => {
-  document.querySelectorAll('.session').forEach(o => o.removeAttribute('aria-current'));
-  item.setAttribute('aria-current', 'true');
-  showCanvas(false);
-}));
-document.querySelector('.sessions .new').addEventListener('click', () => {
-  document.querySelectorAll('.session').forEach(o => o.removeAttribute('aria-current'));
-  showCanvas(true);
-});
-document.querySelectorAll('[data-ask]').forEach(b => b.addEventListener('click', () => { $('ask').value = b.dataset.ask; $('ask').focus(); }));
-$('file-remove').addEventListener('click', () => $('file-chip').parentElement.remove());
+  $('session-list').querySelectorAll('.session').forEach(btn => {
+    btn.addEventListener('click', () => {
+      switchSession(btn.dataset.sessionId);
+    });
+  });
 
-$('theme').addEventListener('click', () => {
-  const dark = root.dataset.theme !== 'dark';
-  root.dataset.theme = dark ? 'dark' : 'light';
-  $('theme').innerHTML = dark ? sun : moon;
-  drawTokens();
+  const s = currentSession();
+  $('top-title').textContent = s ? s.title : 'Scenix';
+}
+
+/* ---------- 对话区渲染（纯对话 / 空会话首页） ---------- */
+function renderThread() {
+  const scrollEl = $('thread-scroll');
+  const s = currentSession();
+
+  if (!s) {
+    scrollEl.className = 'thread is-empty';
+    scrollEl.innerHTML = `
+      <div class="chat-empty" id="chat-empty-drop">
+        ${ICONS.file}
+        <h2>拖入 CSV 或 Excel 开始分析</h2>
+        <p>数据只在本机解析，也可以直接在下方提问。</p>
+        <button type="button" class="btn primary" id="empty-pick-file">选择文件</button>
+      </div>
+    `;
+    const drop = $('chat-empty-drop');
+    $('empty-pick-file').addEventListener('click', () => $('file-input').click());
+    drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('is-drag'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('is-drag'));
+    drop.addEventListener('drop', e => {
+      e.preventDefault();
+      drop.classList.remove('is-drag');
+      const files = Array.from(e.dataTransfer?.files || []);
+      attachFiles(files.length ? files.map(f => ({ name: f.name, size: formatSize(f.size) })) : [{ name: 'orders-drop-2026q3.csv', size: '2.4 MB' }]);
+      $('ask').focus();
+    });
+    return;
+  }
+
+  scrollEl.className = 'thread';
+  const turnsHtml = s.turns.map(t => {
+    const toolsHtml = (t.tools || []).map(tool => `<div class="tool">${ICONS.check}${escapeHtml(tool)}</div>`).join('');
+    const answerHtml = t.answer ? `<p>${escapeHtml(t.answer)}</p>` : '';
+    let cardHtml = '';
+    if (t.artifactId && ARTIFACTS[t.artifactId]) {
+      const a = ARTIFACTS[t.artifactId];
+      const isSelected = state.activeArtifactId === a.id;
+      const cls = isSelected ? 'artifact-card selected' : 'artifact-card';
+      const action = isSelected ? '查看中' : ICONS.chevronRight;
+      cardHtml = `
+        <button type="button" class="${cls}" data-artifact-id="${a.id}" aria-pressed="${isSelected}">
+          <span class="artifact-icon">${ICONS.barChart}</span>
+          <span class="artifact-body"><b>${escapeHtml(a.title)}</b><small>${escapeHtml(a.meta)}</small></span>
+          <span class="artifact-action">${action}</span>
+        </button>`;
+    }
+    const aiBlock = (toolsHtml || answerHtml || cardHtml)
+      ? `<div class="msg ai">${toolsHtml}${answerHtml}${cardHtml}</div>`
+      : '';
+    return `<div class="msg user">${escapeHtml(t.question)}</div>${aiBlock}`;
+  }).join('');
+
+  let approvalHtml = '';
+  if (s.approval) {
+    const decided = s.approval.decision;
+    if (decided) {
+      const label = { once: '已允许本次读取', always: '已设置为始终允许所有操作', deny: '已拒绝读取该文件' }[decided];
+      approvalHtml = `<div class="approval decided"><p><b>${escapeHtml(s.approval.title)}</b></p><code>${escapeHtml(s.approval.path)}</code><div class="decided-note">${escapeHtml(label)}</div></div>`;
+    } else {
+      approvalHtml = `
+        <div class="approval" id="approval-box">
+          <p><b>${escapeHtml(s.approval.title)}</b></p>
+          <code>${escapeHtml(s.approval.path)}</code>
+          <div class="row">
+            <button type="button" class="btn primary" data-decide="once">允许一次</button>
+            <button type="button" class="btn" data-decide="always">始终允许所有操作</button>
+            <button type="button" class="btn" data-decide="deny">拒绝</button>
+          </div>
+        </div>`;
+    }
+  }
+
+  scrollEl.innerHTML = `<div class="thread-inner">${turnsHtml}${approvalHtml}</div>`;
+
+  scrollEl.querySelectorAll('.artifact-card').forEach(card => {
+    card.addEventListener('click', () => openArtifact(card.dataset.artifactId));
+  });
+
+  const approvalBox = $('approval-box');
+  if (approvalBox) {
+    approvalBox.querySelectorAll('[data-decide]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        s.approval.decision = btn.dataset.decide;
+        if (s.approval.decision === 'deny') {
+          s.dot = '';
+          s.statusText = '已拒绝读取 · 刚刚';
+        } else {
+          s.dot = 'done';
+          s.statusText = '已完成 · 刚刚';
+          s.turns[s.turns.length - 1].tools = ['csv_join · refund-details-2026-08.csv'];
+          s.turns[s.turns.length - 1].answer = '已结合原始退款明细核验：运动鞋服退货单中 71% 选择「尺码偏小」，集中在 S/M 码。';
+        }
+        renderSessions();
+        renderThread();
+      });
+    });
+  }
+}
+
+/* ---------- 卡片选中态就地同步（不重建整个对话滚动条） ---------- */
+function syncArtifactCards() {
+  document.querySelectorAll('.artifact-card').forEach(card => {
+    const selected = card.dataset.artifactId === state.activeArtifactId;
+    card.classList.toggle('selected', selected);
+    card.setAttribute('aria-pressed', String(selected));
+    const actionEl = card.querySelector('.artifact-action');
+    if (actionEl) actionEl.innerHTML = selected ? '查看中' : ICONS.chevronRight;
+  });
+}
+
+/* ---------- 右侧 ArtifactPanel 渲染与交互 ---------- */
+function renderArtifactPanel() {
+  const artifact = state.activeArtifactId ? ARTIFACTS[state.activeArtifactId] : null;
+  if (!artifact) {
+    syncAppAttributes();
+    return;
+  }
+
+  const all = sessionArtifacts();
+  const switcherWrap = $('artifact-switcher-wrap');
+  if (all.length >= 2) {
+    const menuItems = all.map(item => {
+      const sel = item.id === artifact.id;
+      return `<button type="button" role="option" aria-selected="${sel}" data-pick-artifact="${item.id}"><span class="ver">${escapeHtml(item.version)}</span><b>${escapeHtml(item.title)}</b><span class="ck">${sel ? ICONS.check : ''}</span></button>`;
+    }).join('');
+    switcherWrap.innerHTML = `
+      <button type="button" class="artifact-switcher" id="artifact-switcher-btn" aria-haspopup="listbox" aria-expanded="false">
+        <span class="ver">${escapeHtml(artifact.version)}</span>
+        <b>${escapeHtml(artifact.title)}</b>
+        ${ICONS.chevronDown}
+      </button>
+      <div class="artifact-menu" id="artifact-menu" role="listbox" aria-label="切换可视化版本" hidden>${menuItems}</div>
+    `;
+    const btn = $('artifact-switcher-btn');
+    const menu = $('artifact-menu');
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const open = menu.hidden;
+      menu.hidden = !open;
+      btn.setAttribute('aria-expanded', String(open));
+    });
+    menu.querySelectorAll('[data-pick-artifact]').forEach(opt => {
+      opt.addEventListener('click', e => {
+        e.stopPropagation();
+        menu.hidden = true;
+        btn.setAttribute('aria-expanded', 'false');
+        openArtifact(opt.dataset.pickArtifact, true);
+      });
+    });
+  } else {
+    switcherWrap.innerHTML = `<h2 class="artifact-title-static">${escapeHtml(artifact.title)}</h2>`;
+  }
+
+  $('artifact-source').textContent = artifact.sourceFile;
+  const fsBtn = $('fullscreen-btn');
+  fsBtn.innerHTML = state.fullscreen ? ICONS.minimize : ICONS.maximize;
+  fsBtn.setAttribute('aria-label', state.fullscreen ? '退出全屏' : '全屏');
+  fsBtn.setAttribute('title', state.fullscreen ? '退出全屏' : '全屏');
+
+  const kpisHtml = `<div class="kpis">${artifact.kpis.map(k =>
+    `<div class="card kpi"><span>${escapeHtml(k.label)}</span><b>${escapeHtml(k.value)}</b><small class="mono ${k.sentiment}">${escapeHtml(k.delta)}</small></div>`
+  ).join('')}</div>`;
+
+  const chartsHtml = `<div class="charts">${artifact.charts.map(c =>
+    `<div class="card"><h3>${escapeHtml(c.title)}</h3><p class="note">${escapeHtml(c.note)}</p>${c.svg}</div>`
+  ).join('')}</div>`;
+
+  const cols = state.fullscreen ? artifact.fullColumns : artifact.compactColumns;
+  const thead = cols.map(c => `<th${c.numeric ? ' class="n"' : ''}>${escapeHtml(c.label)}</th>`).join('');
+  const tbody = artifact.rows.map(row => {
+    const tds = cols.map(c => {
+      const val = row[c.key];
+      if (c.isTag && val && typeof val === 'object') {
+        return `<td><span class="tag ${val.cls}">${escapeHtml(val.text)}</span></td>`;
+      }
+      return `<td${c.numeric ? ' class="n"' : ''}>${escapeHtml(String(val ?? ''))}</td>`;
+    }).join('');
+    return `<tr>${tds}</tr>`;
+  }).join('');
+
+  const tableHtml = `
+    <div class="card" style="padding:0">
+      <div style="padding:16px 16px 4px"><h3>${escapeHtml(artifact.tableTitle)}</h3><p class="note">${escapeHtml(artifact.tableNote)}</p></div>
+      <div class="table-wrap"><table><thead><tr>${thead}</tr></thead><tbody>${tbody}</tbody></table></div>
+    </div>`;
+
+  $('artifact-body').innerHTML = kpisHtml + chartsHtml + tableHtml;
+  syncAppAttributes();
+  syncArtifactCards();
+}
+
+function openArtifact(id, scrollIntoView = false) {
+  if (!ARTIFACTS[id]) return;
+  state.activeArtifactId = id;
+  if (window.innerWidth <= 1100) {
+    state.sessionsOverlay = false;
+  }
+  renderArtifactPanel();
+  if (scrollIntoView) {
+    const card = document.querySelector(`.artifact-card[data-artifact-id="${id}"]`);
+    if (card) card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+}
+
+function closeArtifact() {
+  state.activeArtifactId = null;
+  state.fullscreen = false;
+  syncAppAttributes();
+  syncArtifactCards();
+}
+
+function toggleFullscreen() {
+  if (!state.activeArtifactId) return;
+  state.fullscreen = !state.fullscreen;
+  renderArtifactPanel();
+}
+
+/* ---------- Composer：草稿保留 + 内联灰色推荐词 Ghost Suggestion + 发送 ---------- */
+const askEl = $('ask');
+const ghostEl = $('ghost-overlay');
+const ghostTextEl = $('ghost-text');
+
+function currentGhostPrompt() {
+  const s = currentSession();
+  return s ? s.ghostPrompt : '按区域对比 8 月销售额与退款率变化';
+}
+
+function syncGhost() {
+  ghostTextEl.textContent = currentGhostPrompt();
+  const empty = askEl.value.length === 0 && !state.isComposing;
+  ghostEl.hidden = !empty;
+}
+
+function syncComposerFiles() {
+  const key = state.currentSessionId || '';
+  const files = state.attachments[key] || [];
+  const wrap = $('composer-files');
+  if (!files.length) {
+    wrap.hidden = true;
+    wrap.innerHTML = '';
+    return;
+  }
+  wrap.hidden = false;
+  wrap.innerHTML = files.map(f =>
+    `<span class="file">${ICONS.file}${escapeHtml(f.name)}<small>${escapeHtml(f.size)}</small><button type="button" aria-label="移除 ${escapeHtml(f.name)}" data-remove-file="${escapeHtml(f.id)}">${ICONS.x}</button></span>`
+  ).join('');
+  wrap.querySelectorAll('[data-remove-file]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.removeFile;
+      state.attachments[key] = (state.attachments[key] || []).filter(f => f.id !== id);
+      syncComposerFiles();
+    });
+  });
+}
+
+function attachFiles(newFiles) {
+  const key = state.currentSessionId || '';
+  const list = state.attachments[key] ??= [];
+  newFiles.forEach(f => {
+    list.push({ id: 'f-' + Math.random().toString(36).slice(2, 8), name: f.name, size: f.size || '1.1 MB' });
+  });
+  syncComposerFiles();
+}
+
+function autoResizeTextarea() {
+  askEl.style.height = 'auto';
+  askEl.style.height = Math.min(Math.max(askEl.scrollHeight, 44), 160) + 'px';
+}
+
+askEl.addEventListener('compositionstart', () => {
+  state.isComposing = true;
+  syncGhost();
 });
+askEl.addEventListener('compositionend', () => {
+  state.isComposing = false;
+  syncGhost();
+});
+askEl.addEventListener('input', () => {
+  const key = state.currentSessionId || '';
+  state.drafts[key] = askEl.value;
+  autoResizeTextarea();
+  syncGhost();
+});
+askEl.addEventListener('keydown', e => {
+  // 空态聚焦下按 Tab 或 ArrowRight 自动补全灰色推荐词并将光标置末尾
+  if (!state.isComposing && askEl.value.length === 0 && (e.key === 'Tab' || e.key === 'ArrowRight')) {
+    e.preventDefault();
+    const prompt = currentGhostPrompt();
+    askEl.value = prompt;
+    const key = state.currentSessionId || '';
+    state.drafts[key] = prompt;
+    askEl.setSelectionRange(prompt.length, prompt.length);
+    autoResizeTextarea();
+    syncGhost();
+    return;
+  }
+  if (!state.isComposing && e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendMessage();
+  }
+});
+
+function sendMessage() {
+  const text = askEl.value.trim();
+  const key = state.currentSessionId || '';
+  const files = state.attachments[key] || [];
+  if (!text && !files.length) {
+    askEl.focus();
+    return;
+  }
+  const question = text || `分析附加文件 ${files.map(f => f.name).join('、')}`;
+
+  if (!state.currentSessionId) {
+    const newId = 's-new-' + (++state.newCounter);
+    const artId = 'v-new-' + state.newCounter;
+    const sourceName = files[0]?.name || 'orders-2026q3.csv';
+    ARTIFACTS[artId] = {
+      id: artId,
+      version: 'v1',
+      title: question.length > 22 ? question.slice(0, 22) + '分析结论' : question + '结果',
+      sourceFile: sourceName,
+      meta: `${sourceName} · 3 项指标 · 1 张图表 · 数据表`,
+      kpis: [
+        { label: '样本行数', value: '18,420', delta: '全量已校验', sentiment: 'good' },
+        { label: '核心指标均值', value: '¥154', delta: '+4.3% 较上月', sentiment: 'good' },
+        { label: '异常占比', value: '3.1%', delta: '+0.6pt 较上月', sentiment: 'bad' }
+      ],
+      charts: [ARTIFACTS['v2-refund'].charts[0]],
+      tableTitle: '分析明细预览',
+      tableNote: '按贡献度降序展示前 5 条',
+      compactColumns: ARTIFACTS['v2-refund'].compactColumns,
+      fullColumns: ARTIFACTS['v2-refund'].fullColumns,
+      rows: ARTIFACTS['v2-refund'].rows
+    };
+    SESSIONS.unshift({
+      id: newId,
+      title: question.length > 14 ? question.slice(0, 14) + '…' : question,
+      statusText: '已完成 · 刚刚',
+      dot: 'done',
+      ghostPrompt: '按品类细分异常波动原因',
+      turns: [{
+        question,
+        tools: [`csv_describe · ${sourceName}`, 'csv_dashboard · 3 个指标，1 张图'],
+        answer: `已完成「${question}」的本地计算，生成可视化摘要卡片，点击即可在右侧展开查看明细。`,
+        artifactId: artId
+      }],
+      approval: null
+    });
+    state.currentSessionId = newId;
+    state.drafts[newId] = '';
+    state.attachments[newId] = [];
+  } else {
+    const s = currentSession();
+    const nextVer = 'v' + (sessionArtifacts().length + 1);
+    const artId = `${s.id}-${nextVer}`;
+    ARTIFACTS[artId] = {
+      ...ARTIFACTS['v2-refund'],
+      id: artId,
+      version: nextVer,
+      title: question.length > 20 ? question.slice(0, 20) + '拆解' : question + '拆解',
+      meta: `orders-2026q3.csv · 4 项指标 · 2 张图表 · 数据表`
+    };
+    s.turns.push({
+      question,
+      tools: ['csv_query · custom_slice'],
+      answer: `已根据最新提问生成 ${nextVer} 分析产出卡片，点击卡片可在右侧边栏切换对照。`,
+      artifactId: artId
+    });
+    s.statusText = '已完成 · 刚刚';
+    s.dot = 'done';
+    state.drafts[s.id] = '';
+    state.attachments[s.id] = [];
+  }
+
+  state.drafts[''] = '';
+  state.attachments[''] = [];
+  askEl.value = '';
+  autoResizeTextarea();
+  syncGhost();
+  syncComposerFiles();
+  renderSessions();
+  renderThread();
+  const scrollEl = $('thread-scroll');
+  scrollEl.scrollTop = scrollEl.scrollHeight;
+  if (state.activeArtifactId) renderArtifactPanel();
+}
+
+/* ---------- 会话切换与新建 ---------- */
+function switchSession(id) {
+  const prevKey = state.currentSessionId || '';
+  state.drafts[prevKey] = askEl.value;
+
+  state.currentSessionId = id;
+  state.activeArtifactId = null;
+  state.fullscreen = false;
+  if (window.innerWidth <= 720 || (window.innerWidth <= 1100 && state.sessionsOverlay)) {
+    state.sessionsOverlay = false;
+  }
+
+  const nextKey = state.currentSessionId || '';
+  askEl.value = state.drafts[nextKey] || '';
+  autoResizeTextarea();
+  syncGhost();
+  syncComposerFiles();
+  renderSessions();
+  renderThread();
+  syncAppAttributes();
+}
+
+/* ---------- 事件绑定 ---------- */
+$('new-chat-btn').addEventListener('click', () => {
+  switchSession(null);
+  askEl.focus();
+});
+
 $('toggle-sessions').addEventListener('click', () => {
-  const body = $('view-ui');
-  const hide = !body.classList.contains('nosessions');
-  body.classList.toggle('nosessions', hide);
-  $('toggle-sessions').setAttribute('aria-label', hide ? '展开会话列表' : '收起会话列表');
+  const isOverlayMode = window.innerWidth <= 720 || (window.innerWidth <= 1100 && Boolean(state.activeArtifactId));
+  if (isOverlayMode) {
+    state.sessionsOverlay = !state.sessionsOverlay;
+  } else {
+    state.sessionsCollapsed = !state.sessionsCollapsed;
+  }
+  syncAppAttributes();
 });
-document.querySelectorAll('.tabs button').forEach(tab => tab.addEventListener('click', () => {
-  document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b === tab));
-  $('view-ui').hidden = tab.dataset.view !== 'ui';
-  $('view-tokens').hidden = tab.dataset.view !== 'tokens';
-  if (tab.dataset.view === 'tokens') drawTokens();
-}));
-const named = [
-  ['bg', '窗口底色'], ['surface', '卡片、面板'], ['raised', '悬浮、嵌套'], ['tint', 'hover、分段控件底'], ['border', '1px 分隔线'],
-  ['text', '正文'], ['text-muted', '次要文字'], ['accent', '主按钮、选中、焦点'], ['success', '成功、上升'], ['warning', '警告、待审批'], ['danger', '错误、下降'], ['info', '提示']
-];
-function swatch(name, note) {
-  const value = getComputedStyle(root).getPropertyValue(`--${name}`).trim();
-  return `<div class="sw"><i style="background:var(--${name})"></i><div><b>--${name}</b>${note ? note + '<br>' : ''}<code>${value}</code></div></div>`;
+
+$('sessions-scrim').addEventListener('click', () => {
+  state.sessionsOverlay = false;
+  syncAppAttributes();
+});
+
+$('attach-btn').addEventListener('click', () => $('file-input').click());
+$('file-input').addEventListener('change', e => {
+  const files = Array.from(e.target.files || []);
+  if (files.length) {
+    attachFiles(files.map(f => ({ name: f.name, size: formatSize(f.size) })));
+  }
+  e.target.value = '';
+  askEl.focus();
+});
+$('send-btn').addEventListener('click', sendMessage);
+
+$('fullscreen-btn').addEventListener('click', toggleFullscreen);
+$('close-artifact-btn').addEventListener('click', closeArtifact);
+$('export-csv-btn').addEventListener('click', () => {
+  const artifact = state.activeArtifactId ? ARTIFACTS[state.activeArtifactId] : null;
+  if (!artifact) return;
+  const cols = artifact.fullColumns;
+  const headerLine = cols.map(c => c.label).join(',');
+  const lines = artifact.rows.map(r => cols.map(c => {
+    const v = r[c.key];
+    return v && typeof v === 'object' ? v.text : String(v ?? '');
+  }).join(','));
+  const csv = '\uFEFF' + [headerLine, ...lines].join('\n');
+  try {
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${artifact.sourceFile.replace(/\.[^.]+$/, '')}-${artifact.version}.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (_) {}
+  showToast(`已导出 ${artifact.sourceFile.replace(/\.[^.]+$/, '')}-${artifact.version}.csv`);
+});
+
+$('runtime-chip').addEventListener('click', e => {
+  e.stopPropagation();
+  setPopover($('runtime-pop').hidden);
+});
+$('runtime-pop').addEventListener('click', e => e.stopPropagation());
+$('redetect').addEventListener('click', () => showToast('已完成本机 Runtime 检测'));
+document.querySelectorAll('#theme-seg input').forEach(inp => {
+  inp.addEventListener('change', () => setTheme(inp.value));
+});
+
+document.addEventListener('click', () => {
+  setPopover(false);
+  const menu = $('artifact-menu');
+  const swBtn = $('artifact-switcher-btn');
+  if (menu && !menu.hidden) {
+    menu.hidden = true;
+    swBtn?.setAttribute('aria-expanded', 'false');
+  }
+});
+
+// Esc 逐级退出：浮层菜单 -> 抽屉 -> 全屏 -> 分屏
+document.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'l') {
+    e.preventDefault();
+    setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark');
+    showToast(root.dataset.theme === 'dark' ? '已切换为深色外观' : '已切换为浅色外观');
+    return;
+  }
+  if (e.key !== 'Escape') return;
+  if (!$('runtime-pop').hidden) {
+    setPopover(false);
+    return;
+  }
+  const menu = $('artifact-menu');
+  if (menu && !menu.hidden) {
+    menu.hidden = true;
+    $('artifact-switcher-btn')?.setAttribute('aria-expanded', 'false');
+    return;
+  }
+  if (state.sessionsOverlay) {
+    state.sessionsOverlay = false;
+    syncAppAttributes();
+    return;
+  }
+  if (state.activeArtifactId && state.fullscreen) {
+    state.fullscreen = false;
+    renderArtifactPanel();
+    return;
+  }
+  if (state.activeArtifactId) {
+    closeArtifact();
+  }
+});
+
+window.addEventListener('resize', () => {
+  if (window.innerWidth > 1100 && state.sessionsOverlay) {
+    state.sessionsOverlay = false;
+    syncAppAttributes();
+  }
+});
+
+function formatSize(bytes) {
+  if (!bytes || bytes < 1024) return '12 KB';
+  if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
 }
-function drawTokens() {
-  $('swatches').innerHTML = named.map(([n, d]) => swatch(n, d)).join('');
-  $('chartsw').innerHTML = [1, 2, 3, 4, 5, 6].map(n => swatch(`c${n}`, ['主系列', '对比', '第三类', '第四类', '第五类', '参照、其他'][n - 1])).join('');
-  $('spaces').innerHTML = [4, 8, 12, 16, 24, 32, 48].map(n => `<div><i style="width:${n}px;height:${n}px"></i>${n}</div>`).join('');
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 }
+
+/* ---------- 初始化（纯对话态默认启动） ---------- */
 drawPopover();
-drawRequest();
-safe(drawTokens);
+renderSessions();
+renderThread();
+syncGhost();
+syncComposerFiles();
+syncAppAttributes();
 </script>
 </body>
 </html>
