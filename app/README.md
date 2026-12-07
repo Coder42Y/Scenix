@@ -34,3 +34,11 @@ SCENIX_PROVIDER=openai-codex SCENIX_MODEL=gpt-6.2-sol npm start
 在 macOS 上执行 `npm run package:macos` 按构建机架构生成 DMG。构建机需要 uv 和命令行开发工具。`npm run test:macos` 静默挂载镜像，复制出应用并在隐藏窗口中验收。测试把 PATH 限制在系统目录，以验证内置的 CSV 运行环境。
 
 已在 Apple Silicon 验收。构建产物使用本地临时签名，供本机测试。对外分发需要 Developer ID 签名和公证。
+
+### Apple Silicon CI 候选构建
+
+[Scenix macOS candidate](../.github/workflows/macos-candidate.yml) 在面向 `dev` 或 `main`、且修改该工作流文件的 PR 上自动运行。PR 检查只验证 Apple Silicon runner、安装依赖并构建 renderer，不打包、测试或上传 DMG。
+
+手动候选构建只允许选择 `dev` 或 `main`。须先确认 SCEN-12 验收已通过，再将 `acceptance_complete` 设为 `true`，并将 `expected_sha` 填为已获准候选的完整 40 位 commit SHA；它必须与所选分支本次运行的 SHA 完全一致。
+
+手动运行会打包并冒烟测试 DMG，上传经 age 加密的 `.dmg.age`、校验和及 commit SHA 作为内部候选归档；不会上传明文 DMG，也不属于对外发布。
