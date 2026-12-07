@@ -48,6 +48,7 @@ export async function loadModelBinding() {
 
 export async function openAgent({
   cwd, binding, sessionPath, csv, render, dashboard, exportDashboard, sampleEnabled, onText, onPayload, onResponse,
+  onA2uiRejected,
 }) {
   const { agentDir, modelRuntime, model } = binding;
   const currentSamples = new Map();
@@ -120,6 +121,10 @@ export async function openAgent({
   session.subscribe(event => {
     if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
       onText(event.assistantMessageEvent.delta);
+    }
+    // Pi also emits this result when argument validation rejects a call before execute().
+    if (event.type === 'tool_execution_end' && event.toolName === 'a2ui_render' && event.isError) {
+      onA2uiRejected();
     }
   });
   return session;

@@ -228,13 +228,13 @@ async function createOrderChart(page, csv) {
   await page.getByRole('status').waitFor({ state: 'hidden', timeout: 8000 });
 }
 
-for (const retry of [false, true]) {
-  test(`A2UI Chart rejection ${retry ? 'allows dashboard recovery' : 'shows a retry hint without a dashboard'}`, { timeout: 35000 }, async t => {
+for (const [rejectionType, retry] of [['Chart', false], ['Chart', true], ['missing messages', false], ['missing messages', true]]) {
+  test(`A2UI ${rejectionType} rejection ${retry ? 'allows dashboard recovery' : 'shows a retry hint without a dashboard'}`, { timeout: 35000 }, async t => {
     const rig = await setup(t, async (response, messages) => {
       const last = messages.at(-1);
       if (last.role === 'user') {
         if (JSON.stringify(last.content).includes('只回复文字')) return respond(response, undefined, '这次只回复文字。');
-        return respond(response, tool('invalid_chart', 'a2ui_render', { messages: [
+        return respond(response, tool('invalid_chart', 'a2ui_render', rejectionType === 'missing messages' ? {} : { messages: [
           { version, createSurface: { surfaceId: 'rejected-chart', catalogId } },
           { version, updateComponents: { surfaceId: 'rejected-chart', components: [
             { id: 'root', component: 'Chart', spec: { mark: 'bar' }, rows: { path: '/rows' } },
@@ -263,7 +263,8 @@ for (const retry of [false, true]) {
     assert.equal(rig.requests.length, retry ? 3 : 2);
     const rejection = rig.requests[1].at(-1);
     assert.equal(rejection.tool_call_id, 'invalid_chart');
-    assert.match(JSON.stringify(rejection.content), /请使用 Column、Row、Text 或 Button。/);
+    assert.match(JSON.stringify(rejection.content), rejectionType === 'missing messages'
+      ? /messages: missing/ : /请使用 Column、Row、Text 或 Button。/);
     assert.equal(await page.locator('[data-surface-id="rejected-chart"]').count(), 0);
     const dashboard = chat.locator('[data-surface-id="csv-dashboard"]');
     const alert = chat.getByRole('alert');
@@ -682,6 +683,9 @@ test('a card is refused once the dashboard has been shown in the same turn', { t
 
   const refusal = rig.requests.at(-1).find(message => message.tool_call_id === 'extra_card');
   assert.match(JSON.stringify(refusal.content), /仪表盘已经显示/);
+  const chat = page.getByRole('region', { name: '对话栏' });
+  await chat.getByRole('status').waitFor({ state: 'hidden', timeout: 8000 });
+  assert.equal(await chat.getByRole('alert').count(), 0);
   assert.equal(await page.locator('[data-surface-id="card"]').count(), 0);
   assert.equal(await page.locator('[data-surface-id="csv-dashboard"]').count(), 1);
 });
