@@ -35,6 +35,9 @@ function fixture(messages) {
       updateDataModel: { surfaceId: 'card', path: '/title', value: '新标题' },
     }] });
   }
+  const prompt = Array.isArray(last.content) ? last.content.map(part => part.text ?? '').join('') : last.content;
+  const rawPath = String(prompt).split('读取原始文件：')[1];
+  if (rawPath) return tool('raw_read', 'read_text_file', { path: rawPath });
   if (input.includes('导出仪表盘')) return tool('export_dashboard', 'export_dashboard_csv', {});
   if (input.includes('检查当前 CSV')) return tool('source_after_canvas', 'csv_describe', {});
   if (input.includes('分析这份 CSV')) return tool('inspect_csv', 'csv_describe', {});
@@ -71,6 +74,25 @@ function respond(response, call, output = '已更新。') {
   response.end('data: [DONE]\n\n');
 }
 
+function holdFirstExport(t) {
+  const requested = Promise.withResolvers();
+  const released = Promise.withResolvers();
+  let armed = true;
+  t.after(released.resolve);
+  return {
+    requested: requested.promise,
+    release: released.resolve,
+    async reply(response, messages) {
+      const call = fixture(messages);
+      if (armed && call?.function.name === 'export_dashboard_csv') {
+        armed = false;
+        requested.resolve();
+        await released.promise;
+      }
+      if (!response.destroyed) respond(response, call);
+    },
+  };
+}
 
 async function setup(t, onRequest = async (response, messages) => respond(response, fixture(messages))) {
   const profile = await mkdtemp(join(tmpdir(), 'scenix-app-test-'));
@@ -116,7 +138,7 @@ async function setup(t, onRequest = async (response, messages) => respond(respon
     profile,
     requests,
     close,
-    async launch({ provider = 'fixture', model = 'fixture' } = {}) {
+    async launch({ onboarding = false } = {}) {
       const executablePath = process.env.SCENIX_TEST_EXECUTABLE;
       const args = ['--user-data-dir=' + join(profile, 'electron')];
       if (!executablePath) args.unshift(appDir);
@@ -127,9 +149,10 @@ async function setup(t, onRequest = async (response, messages) => respond(respon
         env: {
           ...process.env,
           PI_CODING_AGENT_DIR: profile,
-          SCENIX_PROVIDER: provider,
-          SCENIX_MODEL: model,
+          SCENIX_PROVIDER: 'fixture',
+          SCENIX_MODEL: 'fixture',
           SCENIX_UNATTENDED_TEST: '1',
+          SCENIX_FIXTURE_CLI_DIR: onboarding ? profile : '',
           TMPDIR: profile,
           PATH: executablePath ? '/usr/bin:/bin:/usr/sbin:/sbin' : process.env.PATH,
         },
@@ -137,7 +160,7 @@ async function setup(t, onRequest = async (response, messages) => respond(respon
       });
       const page = await app.firstWindow();
       await page.setViewportSize({ width: 1280, height: 790 });
-      await page.locator('.project-pane:visible input[aria-label="导入 CSV"]:enabled').waitFor();
+      if (!onboarding) await page.locator('.project-pane:visible input[aria-label="导入 CSV"]:enabled').waitFor();
       assert.equal(await app.evaluate(({ app }) => app.isPackaged), Boolean(executablePath));
       assert.deepEqual(await app.evaluate(({ BrowserWindow }) => (
         BrowserWindow.getAllWindows().map(window => ({ visible: window.isVisible(), focused: window.isFocused() }))
@@ -504,8 +527,9 @@ for (const [rejectionType, recovery] of a2uiRejectionCases) {
   });
 }
 
-test('the conversation reveals pending approval after switching projects on a narrow window', { timeout: 35000 }, async t => {
-  const rig = await setup(t);
+test('notification navigation reveals the originating approval without deciding it', { timeout: 35000 }, async t => {
+  const heldExport = holdFirstExport(t);
+  const rig = await setup(t, heldExport.reply);
   const folder = join(rig.profile, 'orders-project');
   const csv = join(folder, 'orders.csv');
   await mkdir(folder);
@@ -530,16 +554,55 @@ test('the conversation reveals pending approval after switching projects on a na
   await assert.rejects(readFile(outside), { code: 'ENOENT' });
   await panel.getByRole('button', { name: '关闭' }).click();
   await page.setViewportSize({ width: 1040, height: 750 });
+  const projects = await page.evaluate(() => window.scenix.projects());
+  const origin = projects.find(project => project.label === 'orders-project');
+  assert.ok(origin);
+  // Feed the real approval phase to the production adapter. Only native delivery
+  // and window raising are replaced, so the click uses the real IPC bridge.
+  const notification = await app.evaluateHandle(({ app, BrowserWindow }, project) => {
+    const { join } = process.getBuiltinModule('node:path');
+    const { createRequire } = process.getBuiltinModule('node:module');
+    const { EventEmitter } = process.getBuiltinModule('node:events');
+    const main = join(app.getAppPath(), 'src/main.mjs');
+    const { notifyWorkspacePhase } = createRequire(main)('./workspace-notifications.mjs');
+    const { webContents } = BrowserWindow.getAllWindows()[0];
+    const originalSend = webContents.send;
+    const send = originalSend.bind(webContents);
+    const window = { isDestroyed: () => webContents.isDestroyed(), show() {}, focus() {} };
+    let shown;
+    class Notification extends EventEmitter {
+      static isSupported() { return true; }
+      show() { shown = this; }
+    }
+    webContents.send = (channel, ...args) => {
+      send(channel, ...args);
+      const [event] = args;
+      if (channel !== 'scenix:event' || event?.workspaceId !== project.id || event.type !== 'phase' || event.phase !== 'awaiting') return;
+      webContents.send = originalSend;
+      notifyWorkspacePhase({ Notification, window, active: 'local', project, event, send: payload => send(channel, payload) });
+    };
+    return { click: () => shown?.emit('click') ?? false };
+  }, origin);
   const input = page.getByRole('textbox', { name: '问题' });
   await input.fill('导出仪表盘');
   await input.press('Enter');
-  const approval = page.getByRole('group', { name: '操作审批' });
-  await approval.waitFor({ timeout: 8000 });
-  await page.locator('.toolbar:visible').getByText('待审批', { exact: true }).waitFor();
+  await heldExport.requested;
   await nav.getByRole('button', { name: '当前会话', exact: true }).click();
-  await approval.waitFor({ state: 'hidden' });
-  await nav.getByRole('button', { name: /orders-project.*待审批/ }).click();
+  await nav.getByRole('button', { name: '当前会话', exact: true }).and(nav.locator('[aria-current="true"]')).waitFor();
+  const waiting = nav.getByRole('button', { name: /orders-project.*待审批/ });
+  assert.equal(await waiting.count(), 0);
+  heldExport.release();
+  await waiting.waitFor();
+  assert.equal(await waiting.getAttribute('aria-current'), null);
+  const approval = page.getByRole('group', { name: '操作审批' });
+  assert.equal(await approval.count(), 0);
+  assert.deepEqual(await readdir(folder), ['orders.csv']);
+  assert.equal(await app.evaluate((_electron, native) => native.click(), notification), true);
+  await notification.dispose();
   await approval.waitFor({ timeout: 3500 });
+  await page.locator('.toolbar:visible').getByText('待审批', { exact: true }).waitFor();
+  assert.equal(await waiting.getAttribute('aria-current'), 'true');
+  assert.equal(await page.locator('.project-pane:visible').getAttribute('aria-label'), 'orders-project');
   assert.deepEqual(await readdir(folder), ['orders.csv']);
   await approval.getByRole('button', { name: '拒绝' }).press('Enter');
   await approval.waitFor({ state: 'hidden' });
@@ -597,15 +660,12 @@ test('chart bars and axis labels follow the workbench theme without recreating t
   assert.equal(rig.requests.length, requests);
 });
 
-test('the Pi popover reports an explicitly selected subscription with no login as disconnected', { timeout: 25000 }, async t => {
+test('an unconfigured profile stays in setup and cannot call the workbench', { timeout: 25000 }, async t => {
   const rig = await setup(t);
-  await writeFile(join(rig.profile, 'auth.json'), '{}');
-  const app = await rig.launch({ provider: 'openai-codex', model: 'gpt-5.6-luna' });
-  const page = await app.firstWindow();
-  await page.getByRole('button', { name: 'Pi Runtime' }).click();
-  const runtime = page.getByRole('dialog', { name: 'Runtime' });
-  await runtime.getByText(/Pi 未连接/).waitFor({ timeout: 5000 });
-  assert.equal(await runtime.locator('.runtime-current').count(), 0);
+  const page = await (await rig.launch({ onboarding: true })).firstWindow();
+  await page.getByRole('heading', { name: '选择 Runtime' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Pi Runtime' }).count(), 0);
+  await assert.rejects(() => page.evaluate(() => window.scenix.projects()), /请先完成配置/);
   assert.equal(rig.requests.length, 0);
 });
 
@@ -690,6 +750,16 @@ test('Scenix renders a Pi session inline and filters and restores a real CSV das
   assert.doesNotMatch(JSON.stringify(requests), /private-watermark|hidden-sample/);
   assert.doesNotMatch(JSON.stringify(csvRequest.at(-1).content), /sampleRows/);
   assert.equal(await page.getByRole('textbox', { name: '请求内容' }).count(), 0);
+  await input.fill(`读取原始文件：${csv}`);
+  await input.press('Enter');
+  const approval = page.getByRole('group', { name: '操作审批' });
+  await approval.getByText(/发送给模型/).waitFor({ timeout: 8000 });
+  assert.equal(await approval.getByRole('button', { name: '始终允许所有操作' }).count(), 0);
+  await approval.getByRole('button', { name: '拒绝' }).press('Enter');
+  await page.getByRole('status').waitFor({ state: 'hidden', timeout: 8000 });
+  const denied = requests.find(messages => messages.at(-1).tool_call_id === 'raw_read');
+  assert.match(JSON.stringify(denied.at(-1).content), /未授权/);
+  assert.doesNotMatch(JSON.stringify(requests), /private-watermark|hidden-sample/);
 
   const originalPlot = await plot.elementHandle();
   const beforeFilter = requests.length;
@@ -732,7 +802,7 @@ test('Scenix renders a Pi session inline and filters and restores a real CSV das
   await savedPlot.locator('[aria-label*="数值: 40"]').waitFor({ timeout: 8000 });
 
   const replacement = join(profile, 'updated-orders.csv');
-  await writeFile(replacement, 'month,region,orders\n1,north,61\n2,north,19\n');
+  await writeFile(replacement, 'month,region,orders,note\n1,north,61,first\n2,north,19,second\n2,north,0,third\n2,north,0,fourth-private-row\n');
   await saved.getByLabel('替换 Canvas CSV').setInputFiles(replacement);
   await saved.getByRole('button', { name: '刷新' }).click();
   await savedPlot.locator('[aria-label*="数值: 61"]').waitFor({ timeout: 8000 });
@@ -747,6 +817,9 @@ test('Scenix renders a Pi session inline and filters and restores a real CSV das
   const latestInspection = requests.filter(messages => messages.at(-1).tool_call_id === 'inspect_csv').at(-1);
   assert.match(JSON.stringify(latestInspection.at(-1).content), /sampleRows/);
   assert.match(JSON.stringify(latestInspection.at(-1).content), /61/);
+  const sampled = JSON.parse(latestInspection.at(-1).content);
+  assert.equal(sampled.sampleRows.length, 3);
+  assert.doesNotMatch(JSON.stringify(latestInspection), /fourth-private-row/);
 
   await setSampleSharing(reopened, false);
   await reopened.getByRole('textbox', { name: '问题' }).fill('分析这份 CSV');
@@ -760,13 +833,16 @@ test('project sessions are queued independently and approvals never grant trust 
   const gates = new Map(names.map(name => [name, Promise.withResolvers()]));
   const threeRunning = Promise.withResolvers();
   const started = [];
+  const heldExport = holdFirstExport(t);
   const rig = await setup(t, async (response, messages) => {
     const last = messages.at(-1);
     const match = last.role === 'user' && JSON.stringify(last.content).match(/并行 (alpha|beta|gamma|delta)/);
-    if (!match) {
-      respond(response, fixture(messages));
+    if (last.role === 'user' && JSON.stringify(last.content).includes('替身请求失败')) {
+      response.writeHead(400, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ error: { message: 'Fixture failure' } }));
       return;
     }
+    if (!match) return heldExport.reply(response, messages);
     const name = match[1];
     started.push(name);
     if (started.length === 3) threeRunning.resolve();
@@ -796,6 +872,8 @@ test('project sessions are queued independently and approvals never grant trust 
   const send = async text => {
     const input = page.getByRole('textbox', { name: '问题' });
     await input.fill(text);
+    // A terminal badge can precede the IPC reply while history is persisted.
+    await page.getByRole('button', { name: '发送', exact: true }).and(page.locator(':enabled')).waitFor();
     await input.press('Enter');
   };
 
@@ -827,12 +905,33 @@ test('project sessions are queued independently and approvals never grant trust 
   const approval = page.getByRole('group', { name: '操作审批' });
   await chart(alphaCsv);
   await send('导出仪表盘');
-  await approval.waitFor();
+  await heldExport.requested;
   await project('beta').click();
-  await nav.getByRole('button', { name: /alpha.*待审批/ }).waitFor();
+  await project('beta').and(nav.locator('[aria-current="true"]')).waitFor();
+  const waitingAlpha = nav.getByRole('button', { name: /alpha.*待审批/ });
+  assert.equal(await waitingAlpha.count(), 0);
+  heldExport.release();
+  await waitingAlpha.waitFor();
+  assert.deepEqual(await files(folders[0]), []);
+  const betaTurn = Promise.withResolvers();
+  // Start a new turn in B while A is still blocked, using the existing held-model fixture.
+  gates.set('beta', betaTurn);
+  await send('并行 beta');
+  await nav.getByRole('button', { name: /beta.*运行中/ }).waitFor();
+  await waitingAlpha.waitFor();
+  assert.deepEqual(await files(folders[0]), []);
+  betaTurn.resolve();
+  await nav.getByRole('button', { name: /beta.*完成/ }).waitFor();
+  await waitingAlpha.waitFor();
+  await send('替身请求失败');
+  await nav.getByRole('button', { name: /beta.*出错/ }).waitFor();
+  await waitingAlpha.waitFor();
   assert.deepEqual(await files(folders[0]), []);
 
-  await project('alpha').click();
+  // Native notifications are disabled for this executable. A is still reachable in the sidebar.
+  await waitingAlpha.click();
+  await approval.waitFor();
+  assert.deepEqual(await files(folders[0]), []);
   await approval.getByRole('button', { name: '允许一次' }).click();
   await page.getByRole('status').waitFor({ state: 'hidden' });
   assert.equal((await files(folders[0])).length, 1);
@@ -905,4 +1004,44 @@ test('an Excel workbook imports through the window like a CSV', { timeout: 40000
   await page.getByLabel('导入 CSV').setInputFiles(fileURLToPath(new URL('./fixtures/sales.xlsx', import.meta.url)));
   await page.getByText('sales.xlsx', { exact: true }).waitFor({ timeout: 10000 });
   assert.equal(rig.requests.length, 0);
+});
+
+test('a corrupt XLSX shows a readable error and preserves the previous import until retry', { timeout: 40000 }, async t => {
+  const rig = await setup(t, async response => {
+    response.writeHead(503).end();
+  });
+  t.after(() => {
+    assert.equal(rig.requests.length, 0, 'Excel imports should not contact the model');
+    t.diagnostic('Loopback model requests: 0');
+  });
+
+  const sales = fileURLToPath(new URL('./fixtures/sales.xlsx', import.meta.url));
+  const corrupt = join(rig.profile, 'corrupt.xlsx');
+  const retry = join(rig.profile, 'sales-retry.xlsx');
+  await writeFile(corrupt, 'This is a plain text file.');
+  await writeFile(retry, await readFile(sales));
+
+  const page = await (await rig.launch()).firstWindow();
+  const workbench = page.getByRole('main', { name: '工作台' });
+  const picker = workbench.getByLabel('导入 CSV');
+  const originalSource = workbench.getByText('sales.xlsx', { exact: true });
+  const rowCount = workbench.getByText('4 行 · 本地数据', { exact: true });
+  const alert = workbench.getByRole('alert');
+
+  await picker.setInputFiles(sales);
+  await originalSource.waitFor({ timeout: 10000 });
+  assert.equal(await rowCount.isVisible(), true);
+
+  await picker.setInputFiles(corrupt);
+  await alert.waitFor({ timeout: 10000 });
+  assert.equal(await originalSource.isVisible(), true);
+  assert.equal(await rowCount.isVisible(), true);
+  const message = await alert.innerText();
+  assert.doesNotMatch(message, /Traceback|BadZipFile|[/\\]/i);
+  assert.match(message, /无法读取.*Excel.*另存为.*\.xlsx/);
+
+  await picker.setInputFiles(retry);
+  await workbench.getByText('sales-retry.xlsx', { exact: true }).waitFor({ timeout: 10000 });
+  assert.equal(await rowCount.isVisible(), true);
+  assert.equal(await alert.count(), 0);
 });

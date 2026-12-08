@@ -5,15 +5,16 @@
   "type": "module",
   "main": "src/main.mjs",
   "scripts": {
-    "build:renderer": "esbuild src/renderer.jsx --bundle --jsx=automatic --outfile=dist/renderer.js",
+    "build:renderer": "esbuild src/renderer.jsx --bundle --jsx=automatic --loader:.svg=file --loader:.woff2=file --outfile=dist/renderer.js",
     "start": "npm run build:renderer && electron .",
-    "test": "npm run build:renderer && node --test test/flow.test.mjs test/aggregate.test.mjs test/credential-store.test.mjs test/providers.test.mjs test/mcp-server.test.mjs test/claude-runtime.test.mjs test/codex-runtime.test.mjs test/access-policy.test.mjs",
+    "test": "npm run build:renderer && node --test test/flow.test.mjs test/aggregate.test.mjs test/credential-store.test.mjs test/providers.test.mjs test/mcp-server.test.mjs test/claude-runtime.test.mjs test/codex-runtime.test.mjs test/access-policy.test.mjs test/runtime-discovery.test.mjs test/runtime-discovery-ipc.test.mjs test/onboarding.test.mjs test/builtin-onboarding.test.mjs test/read-policy.test.mjs test/onboarding-flow.test.mjs test/workspace-notifications.test.mjs",
     "package:macos": "npm run build:renderer && node scripts/package-macos.mjs",
     "test:macos": "node scripts/test-macos.mjs"
   },
   "dependencies": {
     "@a2ui/react": "0.16.1",
     "@a2ui/web_core": "0.16.1",
+    "@earendil-works/pi-ai": "1.6.0",
     "@earendil-works/pi-coding-agent": "1.6.0",
     "@modelcontextprotocol/sdk": "1.29.0",
     "react": "19.3.1",

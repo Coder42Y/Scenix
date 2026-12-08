@@ -10,6 +10,7 @@ import sys
 import tempfile
 from datetime import date, datetime, time
 from pathlib import Path
+from zipfile import BadZipFile
 
 import duckdb
 
@@ -129,7 +130,10 @@ def import_csv(database, source, query, selected):
         staging = Path(folder) / "input.csv"
         sheet = None
         if Path(source).suffix.lower() == ".xlsx":
-            sheet = workbook_to_csv(source, staging)
+            try:
+                sheet = workbook_to_csv(source, staging)
+            except BadZipFile:
+                raise SystemExit("无法读取此 Excel 文件。请用表格软件另存为有效的 .xlsx 文件。") from None
         else:
             shutil.copyfile(source, staging)
         with duckdb.connect(database, config={"autoload_known_extensions": False}) as connection:

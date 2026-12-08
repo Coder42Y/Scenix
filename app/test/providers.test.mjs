@@ -29,35 +29,41 @@ test('subscriptions and API-key providers are listed with featured ones first', 
   assert.equal(new Set(apiKeys.map(item => item.id)).size, apiKeys.length);
 });
 
-async function bindingResult(t, provider, model, providers = {}, env = {}) {
+async function bindingResult(t, { baseUrl = 'http://127.0.0.1:9/v1', unattended = '1', provider = 'fixture' } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'scenix-binding-test-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   await writeFile(join(directory, 'auth.json'), '{}');
-  await writeFile(join(directory, 'models.json'), JSON.stringify({ providers }));
+  const fixture = customProviderConfig({ baseUrl, apiKey: 'test-only', modelId: 'fixture', protocol: 'openai-completions' });
+  await writeFile(join(directory, 'models.json'), JSON.stringify({ providers: { fixture } }));
   const module = new URL('../src/agent.mjs', import.meta.url);
   const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `
-    import { loadModelBinding } from ${JSON.stringify(module.href)};
-    const result = await loadModelBinding().then(({ model }) => ({ model: model.id }), error => ({ code: error.code }));
-    console.log(JSON.stringify(result));
-  `], { env: { HOME: directory, PI_CODING_AGENT_DIR: directory, SCENIX_PROVIDER: provider, SCENIX_MODEL: model, ...env } });
+    import { loadFixtureBinding } from ${JSON.stringify(module.href)};
+    const model = await loadFixtureBinding().then(({ model }) => model.id, () => null);
+    console.log(JSON.stringify(model));
+  `], { env: { HOME: directory, PI_CODING_AGENT_DIR: directory, SCENIX_PROVIDER: provider,
+    SCENIX_MODEL: 'fixture', SCENIX_UNATTENDED_TEST: unattended, OPENAI_API_KEY: 'test-only' } });
   return JSON.parse(stdout);
 }
 
-test('an explicitly selected Pi subscription without an OAuth login is not connected', async t => {
-  assert.deepEqual(await bindingResult(t, 'openai-codex', 'gpt-5.6-luna'), { code: 'PI_NOT_CONFIGURED' });
+test('production launches and non-fixture providers cannot use the test binding', async t => {
+  assert.equal(await bindingResult(t, { unattended: '0' }), null);
+  assert.equal(await bindingResult(t, { provider: 'openai' }), null);
 });
 
-test('an explicitly selected built-in API-key provider without authorization is not connected', async t => {
-  assert.deepEqual(await bindingResult(t, 'openai', 'gpt-5.4'), { code: 'PI_NOT_CONFIGURED' });
+test('the unattended binding accepts only the dedicated loopback fixture', async t => {
+  assert.equal(await bindingResult(t), 'fixture');
+  assert.equal(await bindingResult(t, { baseUrl: 'https://example.invalid/v1' }), null);
 });
 
-test('an explicitly selected built-in API-key provider can use its configured credential', async t => {
-  assert.deepEqual(await bindingResult(t, 'openai', 'gpt-5.4', {}, { OPENAI_API_KEY: 'fixture-key' }), { model: 'gpt-5.4' });
-});
-
-test('an explicitly selected loopback provider does not need a subscription login', async t => {
-  const local = customProviderConfig({ baseUrl: 'http://127.0.0.1:9/v1', modelId: 'local-model', protocol: 'openai-completions' });
-  assert.deepEqual(await bindingResult(t, 'local', 'local-model', { local }), { model: 'local-model' });
+test('the runtime benchmark has a credential-free startup help path', async () => {
+  const entry = new URL('../bench/run.mjs', import.meta.url);
+  const { stdout } = await promisify(execFile)(process.execPath, [entry.pathname, '--help']);
+  assert.match(stdout, /node bench\/run\.mjs/);
+  assert.match(stdout, /SCENIX_RUNTIME/);
+  const env = { ...process.env, SCENIX_PROVIDER: 'fixture' };
+  delete env.SCENIX_MODEL;
+  delete env.SCENIX_RUNTIME;
+  await assert.rejects(promisify(execFile)(process.execPath, [entry.pathname], { env }), /SCENIX_PROVIDER 和 SCENIX_MODEL 需要同时设置/);
 });
 
 test('a custom provider becomes an openai-compatible provider config', () => {

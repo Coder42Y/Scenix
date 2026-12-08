@@ -5,8 +5,9 @@ export { TurnCancelled } from './process.mjs';
 const readTools = ['Read', 'Glob', 'Grep'];
 
 // 只放行 Scenix 自己的工具，不读用户本机的 MCP 和 settings。内置工具按磁盘访问策略：
-// deny 全关；allow 只开只读的 Read、Glob、Grep 且不再询问；ask 同样只开只读工具，项目外的读取交给用户审批。
-export function buildClaudeArgs({ mcp, systemPrompt, toolNames, model, effort, resumeSessionId, diskAccess = 'deny' }) {
+// deny 全关；allow 只开 Read、Glob、Grep；底层 ask 可转发 CLI 发出的权限请求。
+// 桌面工作台的「询问」使用 deny + Scenix 中介读取，避免 CLI 跳过项目内读取审批。
+export function buildClaudeArgs({ mcp, systemPrompt, toolNames, model, effort, resumeSessionId, diskAccess = 'deny', mcpConfigPath }) {
   const builtin = diskAccess === 'deny' ? [] : readTools;
   const preApproved = [...toolNames.map(name => `mcp__scenix__${name}`), ...(diskAccess === 'allow' ? readTools : [])];
   const args = [
@@ -16,7 +17,7 @@ export function buildClaudeArgs({ mcp, systemPrompt, toolNames, model, effort, r
     '--verbose',
     '--include-partial-messages',
     '--strict-mcp-config',
-    '--mcp-config', JSON.stringify({ mcpServers: { scenix: { type: 'http', url: mcp.url, headers: mcp.headers } } }),
+    '--mcp-config', mcpConfigPath ?? JSON.stringify({ mcpServers: { scenix: { type: 'http', url: mcp.url, headers: mcp.headers } } }),
     '--tools', builtin.join(','),
     '--allowedTools', preApproved.join(','),
     '--permission-mode', diskAccess === 'ask' ? 'default' : 'dontAsk',
@@ -36,7 +37,7 @@ export function claudeRuntime({ executable }) {
   return {
     id: 'claude-code',
     name: 'Claude Code',
-    execute({ prompt, cwd, mcp, systemPrompt, toolNames, model, effort, resumeSessionId, diskAccess = 'deny', onText, onSession, onApproval }) {
+    execute({ prompt, cwd, mcp, systemPrompt, toolNames, model, effort, resumeSessionId, diskAccess = 'deny', onText, onSession, onApproval, envPath, mcpConfigPath }) {
       let sessionId = resumeSessionId;
       let final;
       const respond = (io, requestId, answer) => io.write(JSON.stringify({
@@ -45,9 +46,9 @@ export function claudeRuntime({ executable }) {
       }) + '\n');
       return runJsonLines({
         executable,
-        args: buildClaudeArgs({ mcp, systemPrompt, toolNames, model, effort, resumeSessionId, diskAccess }),
+        args: buildClaudeArgs({ mcp, systemPrompt, toolNames, model, effort, resumeSessionId, diskAccess, mcpConfigPath }),
         cwd,
-        env: process.env,
+        env: envPath ? { ...process.env, PATH: envPath } : process.env,
         stdin: JSON.stringify({ type: 'user', message: { role: 'user', content: prompt } }) + '\n',
         interactive: diskAccess === 'ask',
         notFound: '找不到 Claude Code，请确认它已安装。',

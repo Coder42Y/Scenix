@@ -1,4 +1,5 @@
-import { mkdir } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { z } from 'zod';
 import { readLocalJson, writeLocalJson } from './local-json.mjs';
@@ -48,6 +49,26 @@ export function createCredentialStore({ path, cipher }) {
       if (next === undefined) return credentials[providerId];
       await save({ ...credentials, [providerId]: next });
       return next;
+    }),
+    recover: (providerId, credential, commitSettings) => serialized(async () => {
+      try { await load(); } catch (failure) {
+        if (!(failure instanceof CredentialUnreadableError)) throw failure;
+        // Encrypt first. If Keychain is still unavailable, leave the old file alone.
+        const data = cipher.encrypt(JSON.stringify({ [providerId]: credential })).toString('base64');
+        const old = await readFile(path);
+        const archive = `${path}.unreadable-${randomUUID()}`;
+        await writeFile(archive, old, { mode: 0o600, flag: 'wx' });
+        await writeLocalJson(path, { format: 1, data });
+        try {
+          await commitSettings();
+        } catch (failure) {
+          // Keep the broken configuration recoverable if the settings write fails.
+          await rename(archive, path);
+          throw failure;
+        }
+        return;
+      }
+      throw new Error('旧凭据已可读，请重新打开 Scenix 后再继续。');
     }),
     delete: providerId => serialized(async () => {
       const credentials = await load();

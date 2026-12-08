@@ -4,7 +4,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { instructions, loadModelBinding, openAgent } from '../src/agent.mjs';
+import { getAgentDir, ModelRuntime } from '@earendil-works/pi-coding-agent';
+import { instructions, openAgent } from '../src/agent.mjs';
 import { dashboardQuery } from '../src/canvas-store.mjs';
 import { coverageNote, dashboardTree } from '../src/catalog.mjs';
 import { startToolServer } from '../src/mcp-server.mjs';
@@ -141,10 +142,33 @@ function score(result, expect) {
   return { ...result, columnsMatch: Boolean(columns), nonEmpty: Boolean(final && final.rows > 0), pass: Boolean(columns && final.rows > 0 && !result.error) };
 }
 
-const cases = JSON.parse(await readFile(join(root, 'bench', 'cases.json'), 'utf8'));
+// The headless benchmark intentionally uses its own existing Pi CLI profile;
+// the Electron entry point never invokes this loader or reads that profile.
+async function loadBenchmarkBinding() {
+  const { SCENIX_PROVIDER: provider, SCENIX_MODEL: modelId } = process.env;
+  if (Boolean(provider) !== Boolean(modelId)) throw new Error('SCENIX_PROVIDER 和 SCENIX_MODEL 需要同时设置。');
+  const agentDir = getAgentDir();
+  const modelRuntime = await ModelRuntime.create({ authPath: join(agentDir, 'auth.json'), modelsPath: join(agentDir, 'models.json') });
+  const providerId = provider ?? 'openai-codex';
+  const auth = modelRuntime.getProvider(providerId)?.auth;
+  const oauth = !provider || (auth?.oauth && !auth.apiKey);
+  if (oauth ? !modelRuntime.isUsingOAuth(providerId) : auth?.apiKey && !modelRuntime.hasConfiguredAuth(providerId)) {
+    throw new Error('Benchmark 的 Pi profile 未配置所选厂商的凭据。');
+  }
+  const model = modelRuntime.getModel(providerId, modelId ?? 'gpt-6.2-sol');
+  if (!model) throw new Error('Benchmark 找不到所选模型。');
+  return { agentDir, modelRuntime, model };
+}
+
 const only = process.argv.slice(2);
+if (only.includes('--help') || only.includes('-h')) {
+  console.log('用法：node bench/run.mjs [caseId ...]\nSCENIX_RUNTIME=claude-code|codex 用于 CLI；Pi 用 SCENIX_PROVIDER 和 SCENIX_MODEL 选择模型。');
+  process.exit(0);
+}
+if (process.env.SCENIX_RUNTIME && !Object.hasOwn(cliRuntimes, process.env.SCENIX_RUNTIME)) throw new Error('未知的 SCENIX_RUNTIME。');
+const cases = JSON.parse(await readFile(join(root, 'bench', 'cases.json'), 'utf8'));
 const selected = only.length ? cases.filter(testCase => only.includes(testCase.id)) : cases;
-const binding = process.env.SCENIX_RUNTIME ? null : await loadModelBinding();
+const binding = process.env.SCENIX_RUNTIME ? null : await loadBenchmarkBinding();
 const results = [];
 for (const testCase of selected) {
   const outcome = await runCase(binding, testCase);

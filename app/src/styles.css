@@ -89,6 +89,9 @@ button:disabled, select:disabled, .import:has(:disabled) { opacity: .55; cursor:
 .runtime-current { display: grid; grid-template-columns: 1fr auto; align-items: center; background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 8px; padding: 8px; }
 .runtime-current .icon { color: var(--accent); }
 .runtime-current small { grid-column: 1 / -1; font-family: var(--mono); color: var(--text-muted); overflow-wrap: anywhere; }
+.runtime-selectors { display: grid; gap: 8px; margin-top: 10px; }
+.runtime-selectors label { display: grid; gap: 4px; font-size: 12px; }
+.runtime-selectors select { width: 100%; min-width: 0; padding: 4px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .workspace-body { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-height: 0; }
 .workspace-body.with-sessions { grid-template-columns: var(--rail) minmax(0, 1fr); }
 .projects { padding: 12px; overflow: auto; background: var(--glass); backdrop-filter: saturate(180%) blur(20px); border-right: 1px solid var(--border); }

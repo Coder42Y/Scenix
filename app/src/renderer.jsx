@@ -1,10 +1,11 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { A2uiSurface } from '@a2ui/react';
 import { MessageProcessor } from '@a2ui/web_core/v0_9';
 import { Chart, Filter } from './charts.jsx';
 import { makeCatalog } from './catalog.mjs';
 import { ArtifactCard, ArtifactPanel, ArtifactProgress } from './artifact.jsx';
+import { BuiltinRecovery, Startup } from './onboarding.jsx';
 import { ChatEmpty, Composer, DataPicker, Icon, RuntimeControl, useMedia } from './workbench.jsx';
 import './styles.css';
 
@@ -19,6 +20,9 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
   const [drawer, setDrawer] = useState(false);
   const [draft, setDraft] = useState('');
   const [restored, setRestored] = useState(false);
+  const [runtimeOptions, setRuntimeOptions] = useState(null);
+  const recoverBuiltin = useContext(BuiltinRecovery);
+  const builtinNeedsRecovery = Boolean(recoverBuiltin);
   const [turns, setTurns] = useState([]);
   const [dataset, setDataset] = useState(null);
   const [surfaces, setSurfaces] = useState([]);
@@ -154,6 +158,24 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
       }
     }
   }), [processor, workspaceId]);
+
+  useEffect(() => {
+    let mounted = true;
+    window.scenix.request(workspaceId, { kind: 'runtime-options' }).then(options => {
+      if (mounted) setRuntimeOptions(options);
+    }, failure => {
+      if (mounted) setError(cleanError(failure));
+    });
+    return () => { mounted = false; };
+  }, [workspaceId, builtinNeedsRecovery]);
+
+  function updateRuntime(next) {
+    if (!next || lock.current) return;
+    void execute('正在切换模型', async () => {
+      const selection = await window.scenix.request(workspaceId, { kind: 'runtime-choice', id: next.id, model: next.model, effort: next.effort });
+      setRuntimeOptions(previous => ({ ...previous, selection }));
+    });
+  }
 
   const lastTurn = turns.at(-1)?.id;
   useEffect(() => {
@@ -292,7 +314,9 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
         disabled={fullscreen} aria-expanded={sessionsOpen} onClick={toggleSessions}><Icon name="sessions" /></button>
       <h1 title={title}>{title}</h1>
       {approval && <span className="approval-indicator">待审批</span>}
-      <div className="toolbar-actions"><RuntimeControl workspaceId={workspaceId} /></div>
+      <div className="toolbar-actions">
+        <RuntimeControl options={runtimeOptions} busy={Boolean(busy)} onChange={updateRuntime} onRecoverBuiltin={recoverBuiltin} />
+      </div>
     </header>
     <div className={`workspace-body${sessionsOpen && !floatingSessions ? ' with-sessions' : ''}`} ref={body}>
       {active && renderSessions({ id: sessionsId, open: sessionsOpen, floating: floatingSessions, close: () => setDrawer(false) })}
@@ -330,7 +354,7 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
                 <legend>操作审批</legend><p>{approval.summary}</p>
                 <div>
                   <button type="button" onClick={() => decide('once')}>允许一次</button>
-                  <button type="button" className="secondary" onClick={() => decide('always')}>始终允许所有操作</button>
+                  {!approval.onceOnly && <button type="button" className="secondary" onClick={() => decide('always')}>始终允许所有操作</button>}
                   <button type="button" className="secondary" onClick={() => decide('deny')}>拒绝</button>
                 </div>
               </fieldset>}
@@ -419,4 +443,4 @@ function App() {
   </div>;
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+createRoot(document.getElementById('root')).render(<Startup><App /></Startup>);
