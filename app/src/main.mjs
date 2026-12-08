@@ -277,8 +277,6 @@ function createWorkspace({ project, queue, getModel, publish }) {
               activeEntry.answer += delta;
               publish({ type: 'text', turnId: activeTurn, delta });
             },
-            onPayload: payload => publish({ type: 'provider-payload', turnId: activeTurn, payload: JSON.stringify(payload, null, 2) }),
-            onResponse: status => publish({ type: 'provider-response', status }),
           });
           const prompt = value.kind === 'prompt'
             ? value.text

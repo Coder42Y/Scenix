@@ -78,10 +78,10 @@ export async function openAgent({
         toolset.endTurn();
       });
       pi.on('before_provider_request', event => {
-        onPayload(event.payload);
+        onPayload?.(event.payload);
       });
       pi.on('after_provider_response', event => {
-        onResponse(event.status);
+        onResponse?.(event.status);
       });
       for (const tool of toolset.tools) {
         pi.registerTool({
