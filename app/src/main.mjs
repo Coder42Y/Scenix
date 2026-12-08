@@ -7,6 +7,7 @@ import { A2uiClientActionSchema, A2uiMessageListSchema, MessageProcessor } from 
 import { z } from 'zod';
 import { loadFixtureBinding, openAgent } from './agent.mjs';
 import { createPermissions, createRunQueue } from './project-runtime.mjs';
+import { notifyWorkspacePhase } from './workspace-notifications.mjs';
 import { createCsvStore } from './csv-store.mjs';
 import { createRuntimeDiscoveryHandler, discoverRuntimes, requireAppFrame } from './runtime-discovery.mjs';
 import { createOnboarding } from './onboarding.mjs';
@@ -420,15 +421,7 @@ app.whenReady().then(async () => {
       project, queue, getBinding, runtimeChoices, builtin, getServer,
       publish(event) {
         send({ ...event, workspaceId: project.id });
-        const summary = { awaiting: '有一项操作等待审批', complete: '处理完成', failed: '处理失败' };
-        if (!unattended && event.type === 'phase' && project.id !== active && summary[event.phase] && Notification.isSupported()) {
-          const notification = new Notification({ title: `Scenix · ${project.label}`, body: summary[event.phase] });
-          notification.on('click', () => {
-            window.show();
-            send({ type: 'activate', workspaceId: project.id });
-          });
-          notification.show();
-        }
+        if (!unattended) notifyWorkspacePhase({ Notification, window, active, project, event, send });
       },
     });
     projects.set(project.id, workspace);

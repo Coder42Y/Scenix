@@ -74,6 +74,25 @@ function respond(response, call, output = '已更新。') {
   response.end('data: [DONE]\n\n');
 }
 
+function holdFirstExport(t) {
+  const requested = Promise.withResolvers();
+  const released = Promise.withResolvers();
+  let armed = true;
+  t.after(released.resolve);
+  return {
+    requested: requested.promise,
+    release: released.resolve,
+    async reply(response, messages) {
+      const call = fixture(messages);
+      if (armed && call?.function.name === 'export_dashboard_csv') {
+        armed = false;
+        requested.resolve();
+        await released.promise;
+      }
+      if (!response.destroyed) respond(response, call);
+    },
+  };
+}
 
 async function setup(t, onRequest = async (response, messages) => respond(response, fixture(messages))) {
   const profile = await mkdtemp(join(tmpdir(), 'scenix-app-test-'));
@@ -330,8 +349,9 @@ for (const [rejectionType, recovery] of a2uiRejectionCases) {
   });
 }
 
-test('a collapsed narrow chat exposes pending approval and opens it when returning to the project', { timeout: 35000 }, async t => {
-  const rig = await setup(t);
+test('notification navigation opens the originating narrow chat without deciding its pending approval', { timeout: 35000 }, async t => {
+  const heldExport = holdFirstExport(t);
+  const rig = await setup(t, heldExport.reply);
   const folder = join(rig.profile, 'orders-project');
   const csv = join(folder, 'orders.csv');
   await mkdir(folder);
@@ -347,18 +367,61 @@ test('a collapsed narrow chat exposes pending approval and opens it when returni
   await createOrderChart(page, csv);
   await page.setViewportSize({ width: 1040, height: 750 });
   await page.getByRole('button', { name: '对话', exact: true }).click();
+  const projects = await page.evaluate(() => window.scenix.projects());
+  const origin = projects.find(project => project.label === 'orders-project');
+  assert.ok(origin);
+  // Feed the real approval phase to the production adapter. Only native delivery
+  // and window raising are replaced, so the click uses the real IPC bridge.
+  const notification = await app.evaluateHandle(({ app, BrowserWindow }, project) => {
+    const { join } = process.getBuiltinModule('node:path');
+    const { createRequire } = process.getBuiltinModule('node:module');
+    const { EventEmitter } = process.getBuiltinModule('node:events');
+    const main = join(app.getAppPath(), 'src/main.mjs');
+    const { notifyWorkspacePhase } = createRequire(main)('./workspace-notifications.mjs');
+    const { webContents } = BrowserWindow.getAllWindows()[0];
+    const originalSend = webContents.send;
+    const send = originalSend.bind(webContents);
+    const window = { isDestroyed: () => webContents.isDestroyed(), show() {}, focus() {} };
+    let shown;
+    class Notification extends EventEmitter {
+      static isSupported() { return true; }
+      show() { shown = this; }
+    }
+    webContents.send = (channel, ...args) => {
+      send(channel, ...args);
+      const [event] = args;
+      if (channel !== 'scenix:event' || event?.workspaceId !== project.id || event.type !== 'phase' || event.phase !== 'awaiting') return;
+      webContents.send = originalSend;
+      notifyWorkspacePhase({ Notification, window, active: 'local', project, event, send: payload => send(channel, payload) });
+    };
+    return { click: () => shown?.emit('click') ?? false };
+  }, origin);
   const input = page.getByRole('textbox', { name: '问题' });
   await input.fill('导出仪表盘');
   await input.press('Enter');
+  await heldExport.requested;
+  await page.getByRole('button', { name: '收起对话' }).click();
+  await nav.getByRole('button', { name: '当前会话', exact: true }).click();
+  await nav.getByRole('button', { name: '当前会话', exact: true }).and(nav.locator('[aria-current="true"]')).waitFor();
+  const waiting = nav.getByRole('button', { name: /orders-project.*待审批/ });
+  assert.equal(await waiting.count(), 0);
+  heldExport.release();
+  await waiting.waitFor();
+  assert.equal(await waiting.getAttribute('aria-current'), null);
   const approval = page.getByRole('group', { name: '操作审批' });
-  await approval.waitFor({ timeout: 8000 });
+  assert.equal(await approval.count(), 0);
+  assert.deepEqual(await readdir(folder), ['orders.csv']);
+  assert.equal(await app.evaluate((_electron, native) => native.click(), notification), true);
+  await notification.dispose();
+  await approval.waitFor({ timeout: 3500 });
+  assert.equal(await waiting.getAttribute('aria-current'), 'true');
+  assert.equal(await page.locator('.project-pane:visible').getAttribute('aria-label'), 'orders-project');
+  assert.deepEqual(await readdir(folder), ['orders.csv']);
   await page.getByRole('button', { name: '收起对话' }).click();
   await approval.waitFor({ state: 'hidden' });
-  await page.getByRole('button', { name: /对话.*待审批/ }).waitFor({ timeout: 3000 });
-  await nav.getByRole('button', { name: '当前会话', exact: true }).click();
-  await nav.getByRole('button', { name: /orders-project.*待审批/ }).click();
-  await approval.waitFor({ timeout: 3500 });
-  assert.deepEqual(await readdir(folder), ['orders.csv']);
+  const pendingChat = page.getByRole('button', { name: /对话.*待审批/ });
+  await pendingChat.waitFor();
+  await pendingChat.click();
   await approval.getByRole('button', { name: '拒绝' }).press('Enter');
   await approval.waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: '对话', exact: true }).waitFor();
@@ -575,13 +638,16 @@ test('project sessions are queued independently and approvals never grant trust 
   const gates = new Map(names.map(name => [name, Promise.withResolvers()]));
   const threeRunning = Promise.withResolvers();
   const started = [];
+  const heldExport = holdFirstExport(t);
   const rig = await setup(t, async (response, messages) => {
     const last = messages.at(-1);
     const match = last.role === 'user' && JSON.stringify(last.content).match(/并行 (alpha|beta|gamma|delta)/);
-    if (!match) {
-      respond(response, fixture(messages));
+    if (last.role === 'user' && JSON.stringify(last.content).includes('替身请求失败')) {
+      response.writeHead(400, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ error: { message: 'Fixture failure' } }));
       return;
     }
+    if (!match) return heldExport.reply(response, messages);
     const name = match[1];
     started.push(name);
     if (started.length === 3) threeRunning.resolve();
@@ -611,6 +677,8 @@ test('project sessions are queued independently and approvals never grant trust 
   const send = async text => {
     const input = page.getByRole('textbox', { name: '问题' });
     await input.fill(text);
+    // A terminal badge can precede the IPC reply while history is persisted.
+    await page.getByRole('button', { name: '发送', exact: true }).and(page.locator(':enabled')).waitFor();
     await input.press('Enter');
   };
 
@@ -642,12 +710,33 @@ test('project sessions are queued independently and approvals never grant trust 
   const approval = page.getByRole('group', { name: '操作审批' });
   await chart(alphaCsv);
   await send('导出仪表盘');
-  await approval.waitFor();
+  await heldExport.requested;
   await project('beta').click();
-  await nav.getByRole('button', { name: /alpha.*待审批/ }).waitFor();
+  await project('beta').and(nav.locator('[aria-current="true"]')).waitFor();
+  const waitingAlpha = nav.getByRole('button', { name: /alpha.*待审批/ });
+  assert.equal(await waitingAlpha.count(), 0);
+  heldExport.release();
+  await waitingAlpha.waitFor();
+  assert.deepEqual(await files(folders[0]), []);
+  const betaTurn = Promise.withResolvers();
+  // Start a new turn in B while A is still blocked, using the existing held-model fixture.
+  gates.set('beta', betaTurn);
+  await send('并行 beta');
+  await nav.getByRole('button', { name: /beta.*运行中/ }).waitFor();
+  await waitingAlpha.waitFor();
+  assert.deepEqual(await files(folders[0]), []);
+  betaTurn.resolve();
+  await nav.getByRole('button', { name: /beta.*完成/ }).waitFor();
+  await waitingAlpha.waitFor();
+  await send('替身请求失败');
+  await nav.getByRole('button', { name: /beta.*出错/ }).waitFor();
+  await waitingAlpha.waitFor();
   assert.deepEqual(await files(folders[0]), []);
 
-  await project('alpha').click();
+  // Native notifications are disabled for this executable. A is still reachable in the sidebar.
+  await waitingAlpha.click();
+  await approval.waitFor();
+  assert.deepEqual(await files(folders[0]), []);
   await approval.getByRole('button', { name: '允许一次' }).click();
   await page.getByRole('status').waitFor({ state: 'hidden' });
   assert.equal((await files(folders[0])).length, 1);
