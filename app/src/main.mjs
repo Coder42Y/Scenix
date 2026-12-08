@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Notification, safeStorage, shell } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { A2uiClientActionSchema, A2uiMessageListSchema, MessageProcessor } from '@a2ui/web_core/v0_9';
 import { z } from 'zod';
@@ -16,10 +16,8 @@ import { createCredentialStore } from './credential-store.mjs';
 import { startToolServer } from './mcp-server.mjs';
 import { openCliWorkspace } from './workspace-runtime.mjs';
 import { readLocalJson, writeLocalJson } from './local-json.mjs';
-import { canvasLayout, createCanvasStore, dashboardQuery } from './canvas-store.mjs';
-import {
-  basicComponents, catalogId, chartApi, coverageNote, dashboardId, dashboardRows, dashboardTree, filterApi, makeCatalog, version,
-} from './catalog.mjs';
+import { canvasLayout, createCanvasStore, dashboardQuery, dashboardSnapshot } from './canvas-store.mjs';
+import { basicComponents, chartApi, coverageNote, dashboardId, dashboardTree, filterApi, makeCatalog, version } from './catalog.mjs';
 
 const unattended = process.env.SCENIX_UNATTENDED_TEST === '1';
 if (unattended && process.platform === 'darwin') app.setActivationPolicy('accessory');
@@ -27,11 +25,12 @@ const requestSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('prompt'), turnId: z.string(), text: z.string().trim().min(1).max(18000) }),
   z.object({ kind: z.literal('action'), turnId: z.string(), action: A2uiClientActionSchema }),
   z.object({ kind: z.literal('import'), path: z.string() }),
-  z.object({ kind: z.literal('filter'), surfaceId: z.literal(dashboardId), selection: z.string().nullable() }),
+  z.object({ kind: z.literal('filter'), artifactId: z.string(), selection: z.string().nullable() }),
   z.object({ kind: z.literal('canvas-status') }),
   z.object({ kind: z.literal('open-canvas') }),
-  z.object({ kind: z.literal('save-canvas'), layout: canvasLayout }),
-  z.object({ kind: z.literal('refresh-canvas'), path: z.string().optional() }),
+  z.object({ kind: z.literal('save-canvas'), artifactId: z.string(), layout: canvasLayout }),
+  z.object({ kind: z.literal('refresh-canvas'), artifactId: z.string(), path: z.string().optional() }),
+  z.object({ kind: z.literal('export-artifact'), artifactId: z.string() }),
   z.object({ kind: z.literal('restore') }),
   z.object({ kind: z.literal('runtime-options') }),
   z.object({ kind: z.literal('runtime-choice'), id: z.string().max(40), model: z.string().max(200), effort: z.string().max(20) }).strict(),
@@ -47,6 +46,7 @@ const historySchema = z.object({
   source: referenceSchema.optional(),
   turns: z.array(z.object({ id: z.string(), question: z.string(), answer: z.string() })),
   surfaces: z.array(z.object({ turnId: z.string(), messages: A2uiMessageListSchema })),
+  artifacts: z.array(z.object({ id: z.string(), turnId: z.string(), snapshot: dashboardSnapshot })).default([]),
 });
 const projectListSchema = z.array(z.object({
   id: z.string().regex(/^[a-f0-9]{64}$/),
@@ -63,7 +63,16 @@ function csvCell(value) {
   return '"' + cell.replaceAll('"', '""') + '"';
 }
 
-function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, getServer, publish }) {
+function artifactView({ id, turnId, snapshot }, version) {
+  const { query, source, tree, dataModel } = snapshot;
+  return { id, turnId, version, title: query.title, source: sourceDetails(source), tree, dataModel };
+}
+
+function rowsCsv({ rows }) {
+  return ['类别,数值', ...rows.map(({ label, value }) => `${csvCell(label)},${value}`)].join('\n') + '\n';
+}
+
+function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, getServer, publish, saveExport }) {
   const csv = createCsvStore(project.folder);
   const home = app.getPath('userData');
   const canvas = createCanvasStore(join(home, project.folder ? `canvas-${project.id}.json` : 'canvas.json'));
@@ -76,7 +85,8 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
   let activeEntry;
   let a2uiRejected = false;
   let dashboardShownThisTurn = false;
-  let panel;
+  let latestId;
+  let savedArtifact;
   let busy = false;
   const historyPath = join(home, `workspace-${project.id}.json`);
   const sessionDir = join(home, 'sessions');
@@ -84,8 +94,9 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
   let history;
   const ready = async () => {
     if (history) return;
-    const snapshot = await readLocalJson(historyPath, historySchema, { samples: true, turns: [], surfaces: [] });
+    const snapshot = await readLocalJson(historyPath, historySchema, { samples: true, turns: [], surfaces: [], artifacts: [] });
     for (const batch of snapshot.surfaces) processor.processMessages(batch.messages);
+    latestId = snapshot.artifacts.findLast(item => item.snapshot.source.path === snapshot.source?.path)?.id;
     history = snapshot;
   };
   let loading;
@@ -136,72 +147,90 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
     if (messages.length > 0) a2uiRejected = false;
   }
 
-  function renderDashboard(next, { dataOnly = false } = {}) {
-    const messages = [];
-    if (!panel) messages.push({ version, createSurface: { surfaceId: dashboardId, catalogId } });
-    if (!dataOnly) messages.push(next.tree);
-    messages.push(dashboardRows(next.dataModel.rows, next.dataModel.selection, next.dataModel.note));
-    panel = next;
-    publish({ type: 'surface', turnId: activeTurn, messages });
+  function artifactFor(id) {
+    const artifact = (id === savedArtifact?.id ? savedArtifact : undefined)
+      ?? history.artifacts.find(item => item.id === id);
+    if (!artifact) throw new Error('请先生成或打开仪表盘。');
+    return artifact;
+  }
+
+  async function updateArtifact(artifact, next, source = history.source) {
+    const previous = artifact.snapshot;
+    const previousSource = history.source;
+    artifact.snapshot = next;
+    history.source = source;
+    try {
+      if (artifact !== savedArtifact || source !== previousSource) await persist();
+    } catch (error) {
+      artifact.snapshot = previous;
+      history.source = previousSource;
+      throw error;
+    }
+    const index = history.artifacts.indexOf(artifact);
+    publish({ type: 'artifact', artifact: artifactView(artifact, index < 0 ? null : index + 1) });
   }
 
   async function showDashboard(input) {
-    const query = dashboardQuery.parse(input);
-    await ensureCsv();
-    const { rows, options, total } = await csv.aggregate(query, null, true);
-    renderDashboard({
-      query,
-      options,
-      source: csv.source(),
-      tree: dashboardTree(query, options, query.title),
-      dataModel: { rows, selection: null, note: coverageNote(query, rows.length, total) },
-    });
-    dashboardShownThisTurn = true;
-    return rows.length;
+    const turnId = activeTurn;
+    publish({ type: 'artifact-progress', turnId, status: 'loading' });
+    try {
+      const query = dashboardQuery.parse(input);
+      await ensureCsv();
+      const { rows, options, total } = await csv.aggregate(query, null, true);
+      const artifact = { id: randomUUID(), turnId, snapshot: {
+        query, options, source: csv.source(), tree: dashboardTree(query, options, query.title),
+        dataModel: { rows, selection: null, note: coverageNote(query, rows.length, total) },
+      } };
+      history.artifacts.push(artifact);
+      latestId = artifact.id;
+      publish({ type: 'artifact', artifact: artifactView(artifact, history.artifacts.length) });
+      dashboardShownThisTurn = true;
+      return rows.length;
+    } catch (error) {
+      publish({ type: 'artifact-progress', turnId, status: 'error', error: error.message });
+      throw error;
+    }
   }
 
-  function openPanel() {
-    if (!panel) throw new Error('请先生成或打开仪表盘。');
-    return panel;
-  }
-
-  async function refreshCsv(path, selection) {
-    const { query } = openPanel();
-    const { source, projection } = await csv.import(path, query, selection);
+  async function refreshCsv(artifact, path) {
+    const { query, source: original, dataModel } = artifact.snapshot;
+    const { source, projection } = await csv.import(path ?? original.path, query, dataModel.selection);
     const { rows, options } = projection;
-    renderDashboard({
-      query,
-      source,
-      options,
-      tree: dashboardTree(query, options, query.title),
+    await updateArtifact(artifact, {
+      query, source, options, tree: dashboardTree(query, options, query.title),
       dataModel: { rows, selection: projection.selection, note: coverageNote(query, rows.length, projection.total) },
-    });
-    history.source = source;
-    await persist();
+    }, source);
+    latestId = artifact.id;
     return sourceDetails(source);
   }
 
-  async function setFilter({ selection }) {
-    const activePanel = openPanel();
-    if (selection !== null && !activePanel.options.includes(selection)) {
+  async function setFilter({ artifactId, selection }) {
+    const artifact = artifactFor(artifactId);
+    const snapshot = artifact.snapshot;
+    if (selection !== null && !snapshot.options.includes(selection)) {
       throw new Error('无法应用这个筛选值。');
     }
-    if (csv.source()?.path !== activePanel.source.path) {
-      return await refreshCsv(activePanel.source.path, selection);
+    const temporary = csv.source()?.path !== snapshot.source.path ? createCsvStore(project.folder) : null;
+    try {
+      const result = temporary
+        ? (await temporary.import(snapshot.source.path, snapshot.query, selection)).projection
+        : await csv.aggregate(snapshot.query, selection);
+      await updateArtifact(artifact, { ...snapshot, dataModel: {
+        rows: result.rows,
+        selection: temporary ? result.selection : selection,
+        note: coverageNote(snapshot.query, result.rows.length, result.total),
+      } });
+    } finally {
+      await temporary?.close();
     }
-    const { rows, total } = await csv.aggregate(activePanel.query, selection);
-    const note = coverageNote(activePanel.query, rows.length, total);
-    renderDashboard({ ...activePanel, dataModel: { rows, selection, note } }, { dataOnly: true });
-    return sourceDetails(activePanel.source);
   }
 
   async function exportDashboard() {
-    const { dataModel } = openPanel();
+    const { dataModel } = artifactFor(latestId).snapshot;
     const filename = `scenix-dashboard-${randomUUID().slice(0, 8)}.csv`;
     await permissions.request(`将仪表盘的聚合结果导出到 ${project.label}/${filename}。`);
     if (await realpath(project.folder) !== project.folder) throw new Error('项目文件夹已经变更。');
-    const rows = dataModel.rows.map(({ label, value }) => `${csvCell(label)},${value}`);
-    await writeFile(join(project.folder, filename), ['类别,数值', ...rows].join('\n') + '\n', { flag: 'wx' });
+    await writeFile(join(project.folder, filename), rowsCsv(dataModel), { flag: 'wx' });
     return filename;
   }
 
@@ -240,6 +269,7 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
         source: history.source && sourceDetails(history.source),
         turns: history.turns,
         surfaces: history.surfaces,
+        artifacts: history.artifacts.map((artifact, index) => artifactView(artifact, index + 1)),
       };
     }
     if (busy) throw new Error('请等待当前操作完成。');
@@ -252,10 +282,7 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
       }
       if (value.kind === 'import') {
         const { source } = await csv.import(value.path);
-        if (panel) {
-          panel = undefined;
-          publish({ type: 'surface', messages: [{ version, deleteSurface: { surfaceId: dashboardId } }] });
-        }
+        latestId = undefined;
         history.source = source;
         await persist();
         return sourceDetails(source);
@@ -265,15 +292,20 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
         const { format, layout, ...snapshot } = await canvas.load();
         await writeLocalJson(historyPath, { ...history, source: snapshot.source });
         history.source = snapshot.source;
-        renderDashboard(snapshot);
-        return { layout, source: sourceDetails(snapshot.source) };
+        savedArtifact = { id: randomUUID(), snapshot };
+        latestId = savedArtifact.id;
+        return { layout, artifact: artifactView(savedArtifact, null) };
       }
       if (value.kind === 'save-canvas') {
-        return await canvas.save({ ...openPanel(), format: 1, layout: value.layout });
+        return await canvas.save({ ...artifactFor(value.artifactId).snapshot, format: 1, layout: value.layout });
       }
       if (value.kind === 'refresh-canvas') {
-        const activePanel = openPanel();
-        return await refreshCsv(value.path ?? activePanel.source.path, activePanel.dataModel.selection);
+        return await refreshCsv(artifactFor(value.artifactId), value.path);
+      }
+      if (value.kind === 'export-artifact') {
+        const { dataModel } = artifactFor(value.artifactId).snapshot;
+        if (!dataModel.rows.length) throw new Error('当前筛选没有可导出的结果。');
+        return await saveExport(rowsCsv(dataModel));
       }
       if (value.kind === 'filter') return await setFilter(value);
       if (value.kind === 'action' && !processor.model.surfacesMap.has(value.action.surfaceId)) {
@@ -419,6 +451,27 @@ app.whenReady().then(async () => {
     if (projects.has(project.id)) return { id: project.id, label: project.label };
     const workspace = createWorkspace({
       project, queue, getBinding, runtimeChoices, builtin, getServer,
+      async saveExport(contents) {
+        const { canceled, filePath } = await dialog.showSaveDialog(window, {
+          title: '导出 CSV', defaultPath: join(project.folder ?? '', 'scenix-dashboard.csv'),
+          filters: [{ name: 'CSV', extensions: ['csv'] }],
+        });
+        if (canceled || !filePath) return false;
+        const parent = await realpath(dirname(filePath));
+        if (project.folder) {
+          const path = relative(project.folder, parent);
+          if (await realpath(project.folder) !== project.folder || path === '..' || path.startsWith('..' + sep) || isAbsolute(path)) {
+            throw new Error('请将 CSV 导出到项目文件夹内。');
+          }
+        }
+        try {
+          await writeFile(join(parent, basename(filePath)), contents, { encoding: 'utf8', flag: 'wx' });
+        } catch (failure) {
+          if (failure.code === 'EEXIST') throw new Error('目标文件已存在，请使用新文件名。');
+          throw failure;
+        }
+        return true;
+      },
       publish(event) {
         send({ ...event, workspaceId: project.id });
         if (!unattended) notifyWorkspacePhase({ Notification, window, active, project, event, send });

@@ -2,23 +2,22 @@ import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { A2uiSurface } from '@a2ui/react';
 import { MessageProcessor } from '@a2ui/web_core/v0_9';
-import { Chart, Filter, FilterContext } from './charts.jsx';
-import { dashboardId, makeCatalog } from './catalog.mjs';
+import { Chart, Filter } from './charts.jsx';
+import { makeCatalog } from './catalog.mjs';
+import { ArtifactCard, ArtifactPanel, ArtifactProgress } from './artifact.jsx';
 import { BuiltinRecovery, Startup } from './onboarding.jsx';
-import { DataPicker, Icon, RuntimeControl, useMedia } from './workbench.jsx';
+import { ChatEmpty, Composer, DataPicker, Icon, RuntimeControl, useMedia } from './workbench.jsx';
 import './styles.css';
 
 const dataFiles = '.csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const initialControls = { replacement: null, notice: '' };
+const cleanError = error => error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
 
-function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, toggleSessions, closeSessionDrawer }) {
-  const compactChat = useMedia('(max-width: 1100px)');
-  const [wideChat, setWideChat] = useState(true);
-  const [drawerChat, setDrawerChat] = useState(false);
-  const chatOpen = compactChat ? drawerChat : wideChat;
-  const seenActivation = useRef(activation);
-  const chatId = useId();
-  const chatButton = useRef(null);
-  const [canvasError, setCanvasError] = useState('');
+function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSessions, renderSessions }) {
+  const small = useMedia('(max-width: 720px)');
+  const medium = useMedia('(max-width: 1100px)');
+  const overlay = useMedia('(max-width: 860px)');
+  const [drawer, setDrawer] = useState(false);
   const [draft, setDraft] = useState('');
   const [restored, setRestored] = useState(false);
   const [runtimeOptions, setRuntimeOptions] = useState(null);
@@ -28,19 +27,34 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
   const [dataset, setDataset] = useState(null);
   const [surfaces, setSurfaces] = useState([]);
   const [owners, setOwners] = useState(new Map());
+  const [artifacts, setArtifacts] = useState([]);
+  const [progress, setProgress] = useState(new Map());
+  const [savedArtifact, setSavedArtifact] = useState(null);
+  const [selectedId, setSelectedId] = useState(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [hasSavedCanvas, setHasSavedCanvas] = useState(false);
+  const [controls, setControls] = useState(initialControls);
+  const [layouts, setLayouts] = useState(() => new Map());
+  const [panelPending, setPanelPending] = useState(null);
+  const [panelError, setPanelError] = useState(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [dragging, setDragging] = useState(false);
-  const [canvasOpen, setCanvasOpen] = useState(false);
-  const [hasSavedCanvas, setHasSavedCanvas] = useState(false);
-  const [canvasSaved, setCanvasSaved] = useState(false);
-  const [layout, setLayout] = useState('standard');
-  const [replacement, setReplacement] = useState(null);
   const [approval, setApproval] = useState(null);
   const [deciding, setDeciding] = useState(false);
   const [trusted, setTrusted] = useState(false);
   const lock = useRef(false);
   const thread = useRef(null);
+  const body = useRef(null);
+  const sessionButton = useRef(null);
+  const sessionsId = useId();
+  const seenActivation = useRef(activation);
+  const attempts = useRef(new Map());
+  const selected = artifacts.find(item => item.id === selectedId) ?? (savedArtifact?.id === selectedId ? savedArtifact : null);
+  const floatingSessions = small || (medium && Boolean(selected));
+  const sessionsOpen = !fullscreen && (floatingSessions ? drawer : wideSessions);
+  const chatCovered = Boolean(selected) && (fullscreen || overlay);
+  const canImport = restored && !busy;
 
   async function execute(label, operation, reportError = setError) {
     if (lock.current) return;
@@ -50,7 +64,7 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
     try {
       await operation();
     } catch (failure) {
-      reportError(failure.message.replace(/^Error invoking remote method '[^']+': Error: /, ''));
+      reportError(cleanError(failure));
     } finally {
       lock.current = false;
       setBusy('');
@@ -60,6 +74,7 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
   function send(input, label) {
     return execute('正在回复', async () => {
       const turnId = crypto.randomUUID();
+      attempts.current.set(turnId, { input, label });
       setTurns(items => [...items, { id: turnId, question: label, answer: '' }]);
       await window.scenix.request(workspaceId, { ...input, turnId });
     });
@@ -76,9 +91,7 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
   function importCsv(file) {
     return execute('正在导入数据', async () => {
       setDataset(await window.scenix.importCsv(workspaceId, file));
-      setCanvasOpen(false);
-      setReplacement(null);
-    }, failure => setCanvasError(failure && `${failure} 检查文件后重新导入。`));
+    }, failure => setError(failure && `${failure} 检查文件后重新导入。`));
   }
 
   const [processor] = useState(() => new MessageProcessor(
@@ -110,45 +123,51 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
     window.scenix.request(workspaceId, { kind: 'restore' }).then(snapshot => {
       setTurns(snapshot.turns);
       setDataset(snapshot.source ?? null);
+      setArtifacts(snapshot.artifacts);
       applySurfaces(snapshot.surfaces);
       setRestored(true);
-    }).catch(failure => setCanvasError(failure.message));
-    window.scenix.request(workspaceId, { kind: 'canvas-status' }).then(setHasSavedCanvas, failure => setCanvasError(failure.message));
-    window.scenix.request(workspaceId, { kind: 'permission-status' }).then(setTrusted, failure => setError(failure.message));
+    }).catch(failure => setError(cleanError(failure)));
+    window.scenix.request(workspaceId, { kind: 'canvas-status' }).then(setHasSavedCanvas, failure => setError(cleanError(failure)));
+    window.scenix.request(workspaceId, { kind: 'permission-status' }).then(setTrusted, failure => setError(cleanError(failure)));
   }, [workspaceId]);
-
-  useEffect(() => {
-    let active = true;
-    window.scenix.request(workspaceId, { kind: 'runtime-options' }).then(options => {
-      if (active) setRuntimeOptions(options);
-    }, failure => {
-      if (active) setError(failure.message);
-    });
-    return () => { active = false; };
-  }, [workspaceId, builtinNeedsRecovery]);
 
   useEffect(() => window.scenix.onEvent(event => {
     if (event.workspaceId !== workspaceId) return;
-    if (event.type === 'approval') {
-      setApproval(event.approval);
-      return;
-    }
-    if (event.type === 'trust') {
-      setTrusted(event.enabled);
-      return;
-    }
-    if (event.type === 'text') {
-      setTurns(items => items.map(turn => (
+    switch (event.type) {
+      case 'approval': setApproval(event.approval); break;
+      case 'trust': setTrusted(event.enabled); break;
+      case 'text': setTurns(items => items.map(turn => (
         turn.id === event.turnId ? { ...turn, answer: turn.answer + event.delta } : turn
-      )));
-      return;
-    }
-    if (event.type !== 'surface') return;
-    applySurfaces([event]);
-    if (event.messages.some(message => message.updateDataModel?.surfaceId === dashboardId)) {
-      setCanvasSaved(false);
+      ))); break;
+      case 'surface': applySurfaces([event]); break;
+      case 'artifact-progress':
+        setProgress(previous => new Map(previous).set(event.turnId, { status: event.status, error: event.error }));
+        break;
+      case 'artifact': {
+        const { artifact } = event;
+        if (artifact.version === null) setSavedArtifact(artifact);
+        else setArtifacts(previous => previous.some(item => item.id === artifact.id)
+          ? previous.map(item => item.id === artifact.id ? artifact : item) : [...previous, artifact]);
+        setProgress(previous => {
+          if (!previous.has(artifact.turnId)) return previous;
+          const next = new Map(previous);
+          next.delete(artifact.turnId);
+          return next;
+        });
+        break;
+      }
     }
   }), [processor, workspaceId]);
+
+  useEffect(() => {
+    let mounted = true;
+    window.scenix.request(workspaceId, { kind: 'runtime-options' }).then(options => {
+      if (mounted) setRuntimeOptions(options);
+    }, failure => {
+      if (mounted) setError(cleanError(failure));
+    });
+    return () => { mounted = false; };
+  }, [workspaceId, builtinNeedsRecovery]);
 
   function updateRuntime(next) {
     if (!next || lock.current) return;
@@ -160,264 +179,231 @@ function Workspace({ workspaceId, activation, narrowSessions, sessionsOpen, togg
 
   const lastTurn = turns.at(-1)?.id;
   useEffect(() => {
-    if (chatOpen) thread.current.scrollTop = thread.current.scrollHeight;
-  }, [lastTurn, chatOpen]);
+    if (active && !chatCovered && thread.current) thread.current.scrollTop = thread.current.scrollHeight;
+  }, [lastTurn, active, chatCovered, approval?.id]);
 
-  // Selection changes (including a notification reactivating the current project)
-  // reveal an existing request for approval without making any decision for it.
+  useEffect(() => { if (!floatingSessions || !active) setDrawer(false); }, [floatingSessions, active]);
+
+  function toggleSessions() {
+    if (floatingSessions) setDrawer(!drawer);
+    else toggleWideSessions();
+  }
+
+  function openArtifact(id) {
+    if (id === selectedId) return;
+    setSelectedId(id);
+    setControls(initialControls);
+    setPanelError(null);
+    setDrawer(false);
+    if (overlay && !selected) requestAnimationFrame(() => body.current?.querySelector('.artifact-panel .icon-button')?.focus());
+  }
+
+  function closeArtifact() {
+    const card = [...body.current.querySelectorAll('[data-artifact-id]')].find(button => button.dataset.artifactId === selectedId);
+    setSelectedId(null);
+    setFullscreen(false);
+    setDrawer(false);
+    requestAnimationFrame(() => (card ?? body.current?.querySelector('.open-saved'))?.focus());
+  }
+
+  function toggleFullscreen() {
+    setDrawer(false);
+    setFullscreen(value => !value);
+  }
+
   useEffect(() => {
-    if (activation === undefined || activation === seenActivation.current) return;
+    if (!active || !approval) return;
+    const reactivated = seenActivation.current !== activation;
     seenActivation.current = activation;
-    if (!approval) return;
-    if (compactChat) setDrawerChat(true);
-    else setWideChat(true);
-  }, [activation, approval, compactChat]);
+    if (chatCovered) {
+      setFullscreen(false);
+      if (overlay) setSelectedId(null);
+    }
+    if (reactivated) setDrawer(false);
+  }, [active, activation, approval, chatCovered, overlay]);
 
-  function filter(selection) {
-    return execute('正在筛选', async () => {
-      const source = await window.scenix.request(workspaceId, { kind: 'filter', surfaceId: dashboardId, selection });
-      setDataset(source);
-    }, expanded ? setCanvasError : setError);
-  }
-
-  function openSavedCanvas() {
-    return execute('正在打开 Canvas', async () => {
-      const saved = await window.scenix.request(workspaceId, { kind: 'open-canvas' });
-      setLayout(saved.layout);
-      setDataset(saved.source);
-      setCanvasOpen(true);
-      setCanvasSaved(true);
-    }, setCanvasError);
-  }
-
-  function saveCanvas() {
-    return execute('正在保存 Canvas', async () => {
-      await window.scenix.request(workspaceId, { kind: 'save-canvas', layout });
-      setHasSavedCanvas(true);
-      setCanvasSaved(true);
-    }, setCanvasError);
-  }
-
-  function refreshCanvas() {
-    return execute('正在刷新 Canvas', async () => {
-      const source = replacement
-        ? await window.scenix.refreshCsv(workspaceId, replacement)
-        : await window.scenix.request(workspaceId, { kind: 'refresh-canvas' });
-      setDataset(source);
-      setReplacement(null);
-    }, setCanvasError);
-  }
+  useEffect(() => {
+    if (!active) return;
+    function escape(event) {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.repeat) return;
+      if (drawer) {
+        setDrawer(false);
+        sessionButton.current?.focus();
+      } else if (fullscreen) toggleFullscreen();
+      else if (selected) closeArtifact();
+      else return;
+      event.preventDefault();
+    }
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [active, drawer, fullscreen, selectedId]);
 
   async function decide(choice) {
     setDeciding(true);
     try {
       await window.scenix.request(workspaceId, { kind: 'permission-decision', id: approval.id, choice });
     } catch (failure) {
-      setError(failure.message);
+      setError(cleanError(failure));
     } finally {
       setDeciding(false);
     }
   }
 
-  const dashboard = surfaces.find(surface => surface.id === dashboardId);
-  const canImport = restored && !busy;
-  const expanded = canvasOpen && dashboard;
-  function toggleChat() {
-    if (compactChat) {
-      if (!chatOpen) closeSessionDrawer();
-      setDrawerChat(!chatOpen);
-    } else {
-      setWideChat(!chatOpen);
-    }
-  }
-  function closeChat() {
-    if (compactChat) setDrawerChat(false);
-    else setWideChat(false);
-    chatButton.current?.focus();
+  function openSavedCanvas() {
+    return execute('正在打开 Canvas', async () => {
+      const { artifact, layout } = await window.scenix.request(workspaceId, { kind: 'open-canvas' });
+      setSavedArtifact(artifact);
+      setDataset(artifact.source);
+      setLayouts(previous => {
+        const next = new Map(previous);
+        if (savedArtifact) next.delete(savedArtifact.id);
+        return next.set(artifact.id, layout);
+      });
+      openArtifact(artifact.id);
+      setControls({ ...initialControls, notice: '已保存' });
+    });
   }
 
-  return (
-    <div className="workspace" onDragOver={event => {
-      if (event.dataTransfer.types.includes('Files')) event.preventDefault();
-    }} onDrop={event => event.preventDefault()}>
-      <header className="toolbar">
-        <button type="button" className="secondary sessions-toggle" aria-label="会话"
-          aria-controls="sessions" aria-expanded={sessionsOpen} onClick={() => {
-            if (narrowSessions && !sessionsOpen) setDrawerChat(false);
-            toggleSessions();
-          }}><Icon name="sessions" /></button>
-        <h1>Scenix</h1>
-        <div className="toolbar-actions">
-          <RuntimeControl options={runtimeOptions} busy={Boolean(busy)} onChange={updateRuntime} onRecoverBuiltin={recoverBuiltin} />
-          <button className="secondary" type="button" ref={chatButton} aria-controls={chatId}
-            aria-expanded={chatOpen} onClick={toggleChat}>对话{approval && <span className="approval-indicator">待审批</span>}</button>
-        </div>
-      </header>
-      <div className="workspace-body">
-        <FilterContext.Provider value={filter}>
-          <main className={`canvas canvas-${layout}${dragging ? ' dragging' : ''}`} aria-label="工作台"
-            onDragOver={event => {
-              if (canImport && event.dataTransfer.types.includes('Files')) setDragging(true);
-            }}
-            onDragLeave={event => {
-              if (!event.relatedTarget || !event.currentTarget.contains(event.relatedTarget)) setDragging(false);
-            }}
-            onDrop={event => {
-              event.preventDefault();
-              setDragging(false);
-              const file = event.dataTransfer.files[0];
-              if (file && canImport) void importCsv(file);
-            }}>
-            <header className="canvas-heading">
-              <div>
-                <h2>Canvas</h2>
-                {dataset && <div className="source"><strong>{dataset.name}</strong><span>{dataset.rowCount.toLocaleString()} 行 · 本地数据</span></div>}
-              </div>
-              <DataPicker label="导入 CSV" accept={dataFiles} disabled={!canImport} onPick={importCsv}>导入 CSV / Excel</DataPicker>
-            </header>
-            {canvasError && <p className="data-error" role="alert">{canvasError}</p>}
-            {expanded ? (
-              <aside aria-label="Canvas" className="expanded-canvas">
-                <fieldset className="canvas-controls" disabled={Boolean(busy)}>
-                  <label>布局
-                    <select aria-label="布局" value={layout} onChange={event => {
-                      setLayout(event.target.value);
-                      setCanvasSaved(false);
-                    }}>
-                      <option value="standard">标准</option>
-                      <option value="wide">宽屏</option>
-                    </select>
-                  </label>
-                  <DataPicker label="替换 Canvas CSV" accept={dataFiles} disabled={Boolean(busy)} onPick={setReplacement}>
-                    {replacement ? '已选择替换文件' : '替换数据文件'}
-                  </DataPicker>
-                  <button className="secondary" type="button" onClick={refreshCanvas}>刷新</button>
-                  <button className="secondary" type="button" onClick={saveCanvas}>保存</button>
-                  <button className="secondary" type="button" onClick={() => setCanvasOpen(false)}>收起</button>
-                  {canvasSaved && <span className="saved-note">已保存</span>}
-                </fieldset>
-                <fieldset className="canvas-surface" disabled={Boolean(busy)} data-canvas-surface={dashboard.id}>
-                  <A2uiSurface surface={dashboard} />
-                </fieldset>
-              </aside>
-            ) : (
-              <section className="canvas-empty">
-                <Icon name="file" />
-                <h3>{dragging ? '松开以导入数据' : dashboard ? '分析结果已就绪' : dataset ? '数据已导入' : '拖入 CSV 或 Excel'}</h3>
-                {busy === '正在导入数据' ? <p>{busy}</p>
-                  : dataset && !dashboard && <p>在对话中输入问题，查看分析结果。</p>}
-                {dashboard && <button className="secondary" type="button" onClick={() => setCanvasOpen(true)}>查看仪表盘</button>}
-                {hasSavedCanvas && <button className="secondary" type="button" disabled={Boolean(busy)} onClick={openSavedCanvas}>打开已保存的 Canvas</button>}
-              </section>
-            )}
-          </main>
-          <section className="chat" id={chatId} aria-label="对话栏" hidden={!chatOpen} onKeyDown={event => {
-            if (compactChat && event.key === 'Escape') closeChat();
+  function runPanel(label, operation) {
+    const id = selectedId;
+    return execute(label, async () => {
+      setPanelPending({ id, label });
+      setControls(previous => ({ ...previous, notice: '' }));
+      try { await operation(); } finally { setPanelPending(null); }
+    }, message => setPanelError(message ? { id, message, retry: () => runPanel(label, operation) } : null));
+  }
+
+  function panelRequest(kind, fields = {}) {
+    return window.scenix.request(workspaceId, { kind, artifactId: selectedId, ...fields });
+  }
+
+  const selectedLayout = layouts.get(selectedId) ?? 'standard';
+  const panelActions = {
+    ...controls,
+    layout: selectedLayout,
+    setLayout: layout => {
+      setLayouts(previous => new Map(previous).set(selectedId, layout));
+      setControls(previous => ({ ...previous, notice: '' }));
+    },
+    setReplacement: replacement => setControls(previous => ({ ...previous, replacement })),
+    filter: selection => runPanel('正在筛选', () => panelRequest('filter', { selection })),
+    refresh: () => runPanel('正在刷新 Canvas', async () => {
+      const source = controls.replacement
+        ? await window.scenix.refreshCsv(workspaceId, selectedId, controls.replacement)
+        : await panelRequest('refresh-canvas');
+      setDataset(source);
+      setControls(previous => ({ ...previous, replacement: null }));
+    }),
+    save: () => runPanel('正在保存 Canvas', async () => {
+      await panelRequest('save-canvas', { layout: selectedLayout });
+      setHasSavedCanvas(true);
+      setControls(previous => ({ ...previous, notice: '已保存' }));
+    }),
+    exportCsv: () => runPanel('正在导出 CSV', async () => {
+      if (await panelRequest('export-artifact')) setControls(previous => ({ ...previous, notice: '已导出 CSV' }));
+    }),
+  };
+
+  const title = turns[0]?.question.split('\n')[0].slice(0, 80) || 'Scenix';
+  const empty = turns.length === 0 && !dataset;
+  return <div className="workspace" onDragOver={event => {
+    if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+  }} onDrop={event => event.preventDefault()}>
+    <header className="toolbar">
+      <button type="button" ref={sessionButton} className="secondary sessions-toggle" aria-label="会话" aria-controls={sessionsId}
+        disabled={fullscreen} aria-expanded={sessionsOpen} onClick={toggleSessions}><Icon name="sessions" /></button>
+      <h1 title={title}>{title}</h1>
+      {approval && <span className="approval-indicator">待审批</span>}
+      <div className="toolbar-actions">
+        <RuntimeControl options={runtimeOptions} busy={Boolean(busy)} onChange={updateRuntime} onRecoverBuiltin={recoverBuiltin} />
+      </div>
+    </header>
+    <div className={`workspace-body${sessionsOpen && !floatingSessions ? ' with-sessions' : ''}`} ref={body}>
+      {active && renderSessions({ id: sessionsId, open: sessionsOpen, floating: floatingSessions, close: () => setDrawer(false) })}
+      {sessionsOpen && floatingSessions && <button type="button" className="drawer-scrim" tabIndex={-1}
+        aria-label="收起会话" onClick={() => setDrawer(false)} />}
+      <div className={`work-area${selected ? ' has-artifact' : ''}${fullscreen ? ' artifact-fullscreen' : ''}`}
+        inert={sessionsOpen && floatingSessions}>
+        <main className={`chat${dragging ? ' dragging' : ''}`} aria-label="工作台" hidden={fullscreen} inert={chatCovered}
+          onDragOver={event => { if (canImport && event.dataTransfer.types.includes('Files')) setDragging(true); }}
+          onDragLeave={event => {
+            if (!event.relatedTarget || !event.currentTarget.contains(event.relatedTarget)) setDragging(false);
+          }} onDrop={event => {
+            setDragging(false);
+            const file = event.dataTransfer.files[0];
+            if (file && canImport) void importCsv(file);
           }}>
-            <header className="panel-heading chat-heading">
-              <h2>对话</h2>
-              <button className="secondary" type="button" onClick={closeChat}>收起对话</button>
-            </header>
-            <div className="thread" ref={thread} aria-label="对话">
-              <div className="conversation">
-                {turns.length === 0 && (
-                  <section className="empty">
-                    <h2>{dataset ? '想从这份数据了解什么？' : '分析工作台'}</h2>
-                    <p>{dataset ? '试试按日期统计数值，或对比不同类别。' : '拖入 CSV 或 Excel 开始分析，也可以直接输入问题。'}</p>
-                  </section>
-                )}
-                {turns.map(turn => (
-                  <section className="turn" key={turn.id}>
-                    <p className="question">{turn.question}</p>
-                    {turn.answer && <p className="answer">{turn.answer}</p>}
-                    {surfaces.filter(surface => owners.get(surface.id) === turn.id).map(surface => (
-                      <fieldset key={surface.id} data-surface-id={surface.id} disabled={Boolean(busy)}>
-                        <A2uiSurface surface={surface} />
-                        {surface.id === dashboardId && !canvasOpen && (
-                          <button className="secondary" type="button" onClick={() => {
-                            setCanvasOpen(true);
-                            if (compactChat) closeChat();
-                          }}>展开到 Canvas</button>
-                        )}
-                      </fieldset>
-                    ))}
-                  </section>
-                ))}
-              </div>
+          <div className="thread" ref={thread} aria-label="对话">
+            <div className={`conversation${empty ? ' conversation-empty' : ''}`}>
+              {empty && <ChatEmpty dragging={dragging} canImport={canImport} accept={dataFiles} onImport={importCsv} />}
+              {turns.map(turn => {
+                const status = progress.get(turn.id);
+                const attempt = attempts.current.get(turn.id);
+                return <section className="turn" key={turn.id}>
+                  <p className="question">{turn.question}</p>
+                  {turn.answer && <p className="answer">{turn.answer}</p>}
+                  {surfaces.filter(surface => owners.get(surface.id) === turn.id).map(surface => (
+                    <fieldset key={surface.id} data-surface-id={surface.id} disabled={Boolean(busy)}><A2uiSurface surface={surface} /></fieldset>
+                  ))}
+                  {artifacts.filter(item => item.turnId === turn.id).map(item => <ArtifactCard key={item.id} artifact={item}
+                    active={selectedId === item.id} disabled={Boolean(busy)} onOpen={() => openArtifact(item.id)} />)}
+                  {status && <ArtifactProgress progress={status} busy={Boolean(busy)} retry={attempt && (() => send(attempt.input, attempt.label))} />}
+                </section>;
+              })}
+              {approval && <fieldset className="approval" aria-label="操作审批" disabled={deciding}>
+                <legend>操作审批</legend><p>{approval.summary}</p>
+                <div>
+                  <button type="button" onClick={() => decide('once')}>允许一次</button>
+                  {!approval.onceOnly && <button type="button" className="secondary" onClick={() => decide('always')}>始终允许所有操作</button>}
+                  <button type="button" className="secondary" onClick={() => decide('deny')}>拒绝</button>
+                </div>
+              </fieldset>}
             </div>
-            <footer className="composer">
-              {trusted && (
-                <button className="secondary" type="button" disabled={Boolean(busy)} onClick={() => {
-                  void execute('正在恢复审批', () => window.scenix.request(workspaceId, { kind: 'permission-revoke' }));
-                }}>恢复逐次审批</button>
-              )}
-              {approval && (
-                <fieldset className="approval" aria-label="操作审批" disabled={deciding}>
-                  <legend>操作审批</legend>
-                  <p>{approval.summary}</p>
-                  <div>
-                    <button type="button" onClick={() => decide('once')}>允许一次</button>
-                    {!approval.onceOnly && <button type="button" className="secondary" onClick={() => decide('always')}>始终允许所有操作</button>}
-                    <button type="button" className="secondary" onClick={() => decide('deny')}>拒绝</button>
-                  </div>
-                </fieldset>
-              )}
-              {busy && <p role="status">{approval ? '等待审批' : busy}</p>}
-              {error && <p role="alert">{error}</p>}
-              <form onSubmit={submit}>
-                <textarea aria-label="问题" placeholder="输入问题" maxLength={18000} value={draft}
-                  onChange={event => setDraft(event.target.value)} onKeyDown={event => {
-                    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) submit(event);
-                  }} />
-                <button type="submit" disabled={!restored || Boolean(busy) || !draft.trim()}>发送</button>
-              </form>
-            </footer>
-          </section>
-        </FilterContext.Provider>
+          </div>
+          <Composer draft={draft} setDraft={setDraft} prompt={dataset ? '按类别汇总这份数据，找出异常变化' : '看看这份数据里有哪些值得关注的变化'}
+            ready={restored} busy={Boolean(busy)} submit={submit}>
+            <div className="composer-tools">
+              {!empty && <DataPicker label="导入 CSV" accept={dataFiles} disabled={!canImport} onPick={importCsv}>导入 CSV / Excel</DataPicker>}
+              {dataset && <span className="source"><strong>{dataset.name}</strong><span>{dataset.rowCount.toLocaleString()} 行 · 本地数据</span></span>}
+              {hasSavedCanvas && <button className="secondary open-saved" type="button" disabled={Boolean(busy)} onClick={openSavedCanvas}>打开已保存的 Canvas</button>}
+              {trusted && <button className="secondary" type="button" disabled={Boolean(busy)} onClick={() => {
+                void execute('正在恢复审批', () => window.scenix.request(workspaceId, { kind: 'permission-revoke' }));
+              }}>恢复逐次审批</button>}
+            </div>
+            {busy && !panelPending && <p role="status">{approval ? '等待审批' : busy}</p>}
+            {error && <p role="alert">{error}</p>}
+          </Composer>
+        </main>
+        {selected && <ArtifactPanel artifact={selected} artifacts={savedArtifact ? [...artifacts, savedArtifact] : artifacts}
+          mode={fullscreen ? 'fullscreen' : 'split'} busy={Boolean(busy)} pending={panelPending?.id === selectedId ? panelPending.label : ''}
+          issue={panelError?.id === selectedId ? panelError : null} notice={controls.notice} select={openArtifact} toggle={toggleFullscreen}
+          close={closeArtifact} actions={panelActions} accept={dataFiles} />}
       </div>
     </div>
-  );
+  </div>;
 }
 
-const labels = {
-  queued: '排队',
-  running: '运行中',
-  awaiting: '待审批',
-  complete: '完成',
-  failed: '出错',
-};
+const labels = { queued: '排队', running: '运行中', awaiting: '待审批', complete: '完成', failed: '出错' };
 
 function App() {
-  const narrowSessions = useMedia('(max-width: 720px)');
   const [wideSessions, setWideSessions] = useState(true);
-  const [drawerSessions, setDrawerSessions] = useState(false);
-  const sessionsOpen = narrowSessions ? drawerSessions : wideSessions;
-  const setSessionsOpen = narrowSessions ? setDrawerSessions : setWideSessions;
   const [projects, setProjects] = useState([]);
   const [selection, setSelection] = useState({ id: 'local', activation: 0 });
-  const active = selection.id;
   const [phases, setPhases] = useState(new Map());
   const [error, setError] = useState('');
   const [choosing, setChoosing] = useState(false);
 
   function activate(id) {
     setSelection(previous => ({ id, activation: previous.activation + 1 }));
-    setDrawerSessions(false);
     void window.scenix.activate(id);
   }
 
   useEffect(() => {
-    if (!narrowSessions) setDrawerSessions(false);
-  }, [narrowSessions]);
-
-  useEffect(() => {
-    window.scenix.projects().then(setProjects, failure => setError(failure.message));
+    window.scenix.projects().then(setProjects, failure => setError(cleanError(failure)));
   }, []);
 
   useEffect(() => window.scenix.onEvent(event => {
-    if (event.type === 'phase') {
-      setPhases(previous => new Map(previous).set(event.workspaceId, event.phase));
-    }
+    if (event.type === 'phase') setPhases(previous => new Map(previous).set(event.workspaceId, event.phase));
     if (event.type === 'activate') activate(event.workspaceId);
   }), []);
 
@@ -427,39 +413,34 @@ function App() {
     try {
       const project = await window.scenix.newProject();
       if (!project) return;
-      setProjects(previous => (
-        previous.some(item => item.id === project.id) ? previous : [...previous, project]
-      ));
+      setProjects(previous => previous.some(item => item.id === project.id) ? previous : [...previous, project]);
       activate(project.id);
     } catch (failure) {
-      setError(failure.message);
+      setError(cleanError(failure));
     } finally {
       setChoosing(false);
     }
   }
 
-  return (
-    <div className={`shell${window.scenix.platform === 'darwin' ? ' mac-window' : ''}${sessionsOpen ? ' sessions-open' : ''}`}>
-      <nav id="sessions" className="projects" hidden={!sessionsOpen} aria-label="会话">
-        <h2>会话</h2>
-        <button type="button" className="secondary new-project" disabled={choosing || projects.length === 0} onClick={create}>新建项目</button>
-        {projects.map(project => (
-          <button type="button" key={project.id} aria-current={active === project.id ? 'true' : undefined} onClick={() => activate(project.id)}>
-            <span>{project.label}</span>
-            {phases.has(project.id) && <small data-phase={phases.get(project.id)}>{labels[phases.get(project.id)]}</small>}
-          </button>
-        ))}
-        {error && <p role="alert">{error}</p>}
-      </nav>
-      {projects.map(project => (
-        <section key={project.id} className="project-pane" hidden={active !== project.id} aria-label={project.label}>
-          <Workspace workspaceId={project.id} activation={active === project.id ? selection.activation : undefined}
-            narrowSessions={narrowSessions} sessionsOpen={sessionsOpen} toggleSessions={() => setSessionsOpen(!sessionsOpen)}
-            closeSessionDrawer={() => setDrawerSessions(false)} />
-        </section>
-      ))}
-    </div>
-  );
+  function renderSessions({ id, open, floating, close }) {
+    return <nav id={id} className={`projects${floating ? ' projects-floating' : ''}`} hidden={!open} aria-label="会话">
+      <button type="button" className="secondary new-project" disabled={choosing} onClick={create}>新建对话</button>
+      {projects.map(project => <button type="button" key={project.id} aria-current={selection.id === project.id ? 'true' : undefined}
+        onClick={() => { close(); activate(project.id); }}>
+        <span>{project.label}</span>
+        {phases.has(project.id) && <small data-phase={phases.get(project.id)}>{labels[phases.get(project.id)]}</small>}
+      </button>)}
+      {error && <p role="alert">{error}</p>}
+    </nav>;
+  }
+
+  return <div className={`shell${window.scenix.platform === 'darwin' ? ' mac-window' : ''}`}>
+    {projects.length === 0 && <main className="startup">{error ? <p role="alert">{error}</p> : <p>正在打开 Scenix…</p>}</main>}
+    {projects.map(project => <section key={project.id} className="project-pane" hidden={selection.id !== project.id} aria-label={project.label}>
+      <Workspace workspaceId={project.id} active={selection.id === project.id} activation={selection.activation}
+        wideSessions={wideSessions} toggleWideSessions={() => setWideSessions(open => !open)} renderSessions={renderSessions} />
+    </section>)}
+  </div>;
 }
 
 createRoot(document.getElementById('root')).render(<Startup><App /></Startup>);

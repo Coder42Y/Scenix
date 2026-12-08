@@ -9,12 +9,18 @@ export const FilterContext = createContext(null);
 export const Chart = createBinderlessComponentImplementation(chartApi, function Chart({ context }) {
   const { spec, rows } = context.componentModel.properties;
   const values = useSignalValue(context.dataContext.dataModel.getSignal(rows.path));
+  return <ChartView specJson={JSON.stringify(spec)} values={values} />;
+});
+
+export function ChartView({ specJson, values }) {
   const container = useRef(null);
   const [chart, setChart] = useState(null);
   const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let active = true;
+    const spec = JSON.parse(specJson);
     let embedded;
     setError('');
     const pending = embed(container.current, spec, {
@@ -41,7 +47,7 @@ export const Chart = createBinderlessComponentImplementation(chartApi, function 
           return;
         }
         embedded = result;
-        setChart({ spec, view: result.view });
+        setChart({ specJson, retry, view: result.view });
       },
       failure => {
         if (active) setError(failure.message);
@@ -51,21 +57,28 @@ export const Chart = createBinderlessComponentImplementation(chartApi, function 
       active = false;
       embedded?.finalize();
     };
-  }, [spec]);
+  }, [specJson, retry]);
 
   useEffect(() => {
-    if (chart?.spec === spec) {
-      chart.view.data(chartDatasetName, values.map(row => ({ ...row }))).run();
+    if (chart?.specJson === specJson && chart.retry === retry) {
+      try {
+        chart.view.data(chartDatasetName, (values ?? []).map(row => ({ ...row }))).run();
+      } catch (failure) {
+        setError(failure.message);
+      }
     }
-  }, [chart, spec, values]);
+  }, [chart, specJson, values, retry]);
 
   return (
     <>
       <div ref={container} data-chart />
-      {error && <p role="alert">{error}</p>}
+      {error && <div className="chart-error">
+        <p role="alert">图表未能显示：{error}</p>
+        <button className="secondary" type="button" onClick={() => setRetry(attempt => attempt + 1)}>重试图表</button>
+      </div>}
     </>
   );
-});
+}
 
 export const Filter = createBinderlessComponentImplementation(filterApi, function Filter({ context }) {
   const { column, options, selection } = context.componentModel.properties;

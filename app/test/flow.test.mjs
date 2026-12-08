@@ -170,19 +170,29 @@ async function setup(t, onRequest = async (response, messages) => respond(respon
   };
 }
 
+// The inspector was retired by design; exercise the app's retained sample-sharing policy via IPC.
 function setSampleSharing(page, enabled) {
-  return page.evaluate(value => window.scenix.request('local', { kind: 'share-samples', enabled: value }), enabled);
+  return page.evaluate(enabled => window.scenix.request('local', { kind: 'share-samples', enabled }), enabled);
 }
+
+function sampleSharing(page) {
+  return page.evaluate(async () => (await window.scenix.request('local', { kind: 'restore' })).samples);
+}
+
+const artifactPanel = page => page.getByRole('complementary', { name: '可视化产出' });
+const orderCard = page => page.getByRole('button', { name: /^按月统计订单/ });
 
 test('the workbench keeps the same composer across the drawer breakpoint and exposes narrow session navigation', { timeout: 25000 }, async t => {
   const rig = await setup(t);
   const app = await rig.launch();
   const page = await app.firstWindow();
   const draft = page.getByRole('textbox', { name: '问题' });
-  const chat = page.getByRole('button', { name: '对话', exact: true });
   const sessions = page.getByRole('button', { name: '会话', exact: true });
   const workbench = page.getByRole('main', { name: '工作台' });
   await workbench.getByRole('heading', { name: '拖入 CSV 或 Excel' }).waitFor();
+  await page.getByRole('heading', { name: 'Scenix', level: 1 }).waitFor();
+  assert.equal(await page.locator('.toolbar-actions:visible button').count(), 1);
+  assert.equal(await workbench.locator('.composer').evaluate(node => getComputedStyle(node).maxWidth), '760px');
   const invalid = join(rig.profile, 'invalid.txt');
   await writeFile(invalid, 'not a dataset');
   await workbench.getByLabel('导入 CSV').setInputFiles(invalid);
@@ -190,21 +200,27 @@ test('the workbench keeps the same composer across the drawer breakpoint and exp
   await draft.fill('保留这段草稿');
   const original = await draft.elementHandle();
   await page.setViewportSize({ width: 1100, height: 750 });
-  await draft.waitFor({ state: 'hidden' });
-  await chat.click();
+  await draft.waitFor();
   assert.equal(await draft.inputValue(), '保留这段草稿');
   assert.equal(await original.evaluate(node => node === document.querySelector('textarea[aria-label="问题"]')), true);
   await page.setViewportSize({ width: 700, height: 750 });
   const navigation = page.getByRole('navigation', { name: '会话' });
   await navigation.waitFor({ state: 'hidden' });
+  const toolbar = page.locator('.project-pane:visible .toolbar');
+  assert.equal(await toolbar.getByRole('button').count(), 2);
+  await toolbar.getByRole('button', { name: 'Pi Runtime' }).waitFor();
   await sessions.click();
-  await navigation.getByRole('button', { name: '新建项目' }).waitFor();
-  await sessions.click();
+  await navigation.getByRole('button', { name: '新建对话' }).waitFor();
+  await page.keyboard.press('Escape');
+  await navigation.waitFor({ state: 'hidden' });
+  assert.equal(await sessions.evaluate(node => node === document.activeElement), true);
   await page.setViewportSize({ width: 1101, height: 750 });
-  await draft.waitFor();
+  await navigation.waitFor();
   assert.equal(await draft.inputValue(), '保留这段草稿');
-  assert.equal((await page.getByRole('region', { name: '对话栏' }).boundingBox()).width, 360);
-  assert.equal((await navigation.boundingBox()).width, 220);
+  assert.equal((await workbench.boundingBox()).width, 861);
+  assert.equal((await navigation.boundingBox()).width, 240);
+  assert.equal(await page.getByRole('button', { name: '对话', exact: true }).count(), 0);
+  assert.equal(await page.getByText('已发给模型的内容').count(), 0);
   assert.equal(rig.requests.length, 0);
   await page.getByRole('button', { name: 'Pi', exact: false }).click();
   const runtime = page.getByRole('dialog', { name: 'Runtime' });
@@ -213,33 +229,37 @@ test('the workbench keeps the same composer across the drawer breakpoint and exp
   assert.equal(rig.requests.length, 0);
 });
 
-test('the narrow toolbar exposes only session, Runtime and chat controls and switches drawers', { timeout: 25000 }, async t => {
+test('Composer completes the empty hint with either key and respects native caret, focus and IME', { timeout: 25000 }, async t => {
   const rig = await setup(t);
   const page = await (await rig.launch()).firstWindow();
-  const chat = page.getByRole('region', { name: '对话栏' });
-  const sessions = page.getByRole('navigation', { name: '会话' });
-  const toolbar = page.locator('.project-pane:visible .toolbar');
-  const openChat = toolbar.getByRole('button', { name: '对话', exact: true });
-  const openSessions = toolbar.getByRole('button', { name: '会话', exact: true });
-  await page.setViewportSize({ width: 540, height: 750 });
-  await chat.waitFor({ state: 'hidden' });
-  assert.equal(await toolbar.getByRole('button').count(), 3);
-  await toolbar.getByRole('button', { name: 'Pi Runtime' }).waitFor();
-  await openChat.click();
-  await chat.waitFor();
-  await openSessions.click();
-  await chat.waitFor({ state: 'hidden', timeout: 3000 });
-  await sessions.getByRole('button', { name: '新建项目' }).waitFor();
-  await openChat.click();
-  await sessions.waitFor({ state: 'hidden', timeout: 3000 });
-  await chat.getByRole('textbox', { name: '问题' }).press('Escape');
-  await chat.waitFor({ state: 'hidden', timeout: 3000 });
-  assert.equal(await openChat.evaluate(node => node === document.activeElement), true);
-  assert.equal(await page.getByRole('complementary', { name: /发给模型/ }).count(), 0);
+  const input = page.getByRole('textbox', { name: '问题' });
+  const hint = page.locator('.ghost-overlay');
+  const suggestion = await hint.locator('span').innerText();
+  await input.focus();
+  await input.press('Tab');
+  assert.equal(await input.inputValue(), suggestion);
+  assert.equal(await input.evaluate(node => node.selectionStart), suggestion.length);
+  await input.press('Tab');
+  assert.equal(await page.getByRole('button', { name: '发送' }).evaluate(node => node === document.activeElement), true);
+  await input.fill(' ');
+  await hint.waitFor({ state: 'hidden' });
+  await input.clear();
+  await hint.waitFor();
+  await input.dispatchEvent('compositionstart');
+  await hint.waitFor({ state: 'hidden' });
+  await input.press('ArrowRight');
+  assert.equal(await input.inputValue(), '');
+  await input.dispatchEvent('compositionend');
+  await hint.waitFor();
+  await input.press('ArrowRight');
+  assert.equal(await input.inputValue(), suggestion);
+  await input.evaluate(node => node.setSelectionRange(0, 0));
+  await input.press('ArrowRight');
+  assert.equal(await input.evaluate(node => node.selectionStart), 1);
   assert.equal(rig.requests.length, 0);
 });
 
-test('the workbench inverts its controls and keyboard focus in light and dark mode without calling the model', { timeout: 25000 }, async t => {
+test('the workbench inverts controls and keyboard focus without calling the model', { timeout: 25000 }, async t => {
   const rig = await setup(t);
   const page = await (await rig.launch()).firstWindow();
   const draft = page.getByRole('textbox', { name: '问题' });
@@ -265,10 +285,164 @@ test('the workbench inverts its controls and keyboard focus in light and dark mo
       const style = getComputedStyle(node);
       return [style.backgroundColor, style.color, style.outlineColor, style.outlineStyle, style.outlineWidth];
     }), [accent, foreground, accent, 'solid', '2px'], colorScheme);
-    assert.equal(await session.evaluate(node => getComputedStyle(node).borderTopColor), accent, colorScheme);
+    assert.deepEqual(await session.evaluate(node => {
+      const style = getComputedStyle(node);
+      return [style.backgroundColor, style.borderTopColor, style.color];
+    }), [accent, accent, foreground], colorScheme);
   }
   assert.equal(rig.requests.length, 0);
-  t.diagnostic('Loopback model requests for the theme and keyboard path: 0');
+});
+
+test('dashboard versions stay inline until selected and survive reopening the workspace', { timeout: 45000 }, async t => {
+  const rig = await setup(t);
+  const csv = join(rig.profile, 'orders.csv');
+  await writeFile(csv, 'month,region,orders\n1,north,10\n1,south,20\n');
+  let app = await rig.launch();
+  let page = await app.firstWindow();
+  await createOrderChart(page, csv);
+  const draft = page.getByRole('textbox', { name: '问题' });
+  await draft.fill('再次分析这份 CSV');
+  await draft.press('Enter');
+  const cards = page.locator('button.artifact-card');
+  await cards.nth(1).waitFor({ timeout: 8000 });
+  const panel = page.getByRole('complementary', { name: '可视化产出' });
+  assert.equal(await panel.count(), 0);
+  await cards.first().click();
+  await panel.getByRole('table').waitFor();
+  const filter = panel.getByRole('combobox', { name: 'region' });
+  await filter.selectOption({ label: 'north' });
+  await panel.getByRole('cell', { name: '10', exact: true }).waitFor();
+  const versions = panel.getByRole('combobox', { name: '切换可视化版本' });
+  await versions.selectOption({ label: 'v2 · 按月统计订单' });
+  await panel.getByRole('cell', { name: '30', exact: true }).waitFor();
+  assert.equal(await cards.nth(1).getAttribute('aria-pressed'), 'true');
+  assert.equal(await cards.first().getAttribute('aria-pressed'), 'false');
+  await draft.fill('断点切换保留草稿');
+  const sessionNav = page.getByRole('navigation', { name: '会话' });
+  const sessionToggle = page.getByRole('button', { name: '会话', exact: true });
+  for (const width of [1101, 1100, 861, 860, 720]) {
+    await page.setViewportSize({ width, height: 750 });
+    if (width > 1100) assert.equal((await sessionNav.boundingBox()).width, 240);
+    else await sessionNav.waitFor({ state: 'hidden' });
+    if (width <= 860) {
+      await page.locator('.chat[inert]').waitFor({ state: 'attached' });
+      assert.equal(await draft.isVisible(), false);
+      assert.equal((await panel.boundingBox()).width, width);
+    } else {
+      await draft.waitFor();
+      assert.ok((await draft.boundingBox()).width > 0);
+      assert.ok((await panel.boundingBox()).width >= 460);
+    }
+  }
+  await sessionToggle.click();
+  await sessionNav.locator('button[aria-current="true"]').waitFor();
+  assert.equal(await sessionNav.evaluate(node => getComputedStyle(node).position), 'absolute');
+  await page.keyboard.press('Escape');
+  await sessionNav.waitFor({ state: 'hidden' });
+  await page.setViewportSize({ width: 1280, height: 790 });
+  assert.equal(await draft.inputValue(), '断点切换保留草稿');
+  assert.equal(await versions.inputValue(), await cards.nth(1).getAttribute('data-artifact-id'));
+  const output = join(rig.profile, 'export.csv');
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  }, output);
+  await panel.getByRole('button', { name: '导出 CSV' }).click();
+  await panel.getByText('已导出 CSV', { exact: true }).waitFor();
+  assert.match(await readFile(output, 'utf8'), /"1",30/);
+  const chart = panel.locator('[data-chart] svg');
+  await chart.waitFor();
+  const splitChartWidth = (await chart.boundingBox()).width;
+  const gridColumns = () => panel.locator('.artifact-charts').evaluate(node => getComputedStyle(node).gridTemplateColumns.split(' ').length);
+  assert.equal(await gridColumns(), 1);
+  await panel.getByRole('button', { name: '全屏', exact: true }).click();
+  assert.equal(await gridColumns(), 2);
+  assert.equal(await draft.isVisible(), false);
+  await page.waitForFunction(previous => document.querySelector('[data-chart] svg').getBoundingClientRect().width > previous, splitChartWidth, { timeout: 4000 });
+  await page.keyboard.press('Escape');
+  await draft.waitFor();
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'hidden' });
+  await rig.close();
+  app = await rig.launch();
+  page = await app.firstWindow();
+  const restoredCards = page.locator('button.artifact-card');
+  await restoredCards.nth(1).waitFor();
+  await restoredCards.first().click();
+  await page.getByRole('cell', { name: '10', exact: true }).waitFor();
+});
+
+test('a saved Canvas keeps its layout through version switching, saving again and restarting', { timeout: 40000 }, async t => {
+  const rig = await setup(t);
+  const csv = join(rig.profile, 'orders.csv');
+  await writeFile(csv, 'month,region,orders\n1,north,10\n1,south,20\n');
+  const page = await (await rig.launch()).firstWindow();
+  await createOrderChart(page, csv);
+  const requestsBeforeCanvasActions = rig.requests.length;
+  await orderCard(page).click();
+  const panel = artifactPanel(page);
+  const layout = panel.getByRole('combobox', { name: '布局' });
+  const save = panel.getByRole('button', { name: '保存', exact: true });
+  await layout.selectOption('wide');
+  await save.click();
+  await panel.getByText('已保存', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '打开已保存的 Canvas' }).click();
+  const versions = panel.getByRole('combobox', { name: '切换可视化版本' });
+  await versions.waitFor();
+  const savedId = await versions.inputValue();
+  assert.equal(await layout.inputValue(), 'wide');
+  await versions.selectOption({ label: 'v1 · 按月统计订单' });
+  assert.equal(await orderCard(page).getAttribute('aria-pressed'), 'true');
+  await layout.selectOption('standard');
+  await versions.selectOption(savedId);
+  assert.equal(await orderCard(page).getAttribute('aria-pressed'), 'false');
+  assert.equal(await layout.inputValue(), 'wide');
+  await save.click();
+  await panel.getByText('已保存', { exact: true }).waitFor();
+  await rig.close();
+  const reopened = await (await rig.launch()).firstWindow();
+  await reopened.getByRole('button', { name: '打开已保存的 Canvas' }).click();
+  assert.equal(await artifactPanel(reopened).getByRole('combobox', { name: '布局' }).inputValue(), 'wide');
+  assert.equal(rig.requests.length, requestsBeforeCanvasActions);
+});
+
+test('dashboard generation shows progress and an actionable error, then produces a recoverable empty filter', { timeout: 30000 }, async t => {
+  let calls = 0;
+  const rig = await setup(t, async (response, messages) => {
+    if (messages.at(-1).role === 'tool') return respond(response);
+    calls++;
+    return respond(response, tool(`dashboard_${calls}`, 'csv_dashboard', {
+      title: '按月统计订单', dimension: calls === 1 ? 'missing_column' : 'month', metric: 'orders', filterColumn: 'region',
+    }));
+  });
+  const csv = join(rig.profile, 'orders.csv');
+  await writeFile(csv, 'month,region,orders\n1,north,10\n1,south,\n');
+  const page = await (await rig.launch()).firstWindow();
+  await page.getByLabel('导入 CSV').setInputFiles(csv);
+  await page.getByText('orders.csv', { exact: true }).waitFor();
+  await page.evaluate(() => {
+    const observer = new MutationObserver(records => {
+      if (!records.some(record => [...record.addedNodes].some(node => node.textContent.includes('正在生成可视化')))) return;
+      document.body.dataset.sawArtifactLoading = 'true';
+      observer.disconnect();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+  const input = page.getByRole('textbox', { name: '问题' });
+  await input.fill('分析缺失或空值');
+  await input.press('Enter');
+  const failed = page.locator('.artifact-progress').filter({ hasText: '可视化生成失败' });
+  await failed.getByText(/missing_column/).waitFor();
+  assert.equal(await page.locator('body').getAttribute('data-saw-artifact-loading'), 'true');
+  await failed.getByRole('button', { name: '重试' }).click();
+  await orderCard(page).click();
+  const panel = artifactPanel(page);
+  const filter = panel.getByRole('combobox', { name: 'region' });
+  await filter.selectOption({ label: 'south' });
+  await panel.getByText('当前筛选没有结果。试试其他筛选值。').waitFor();
+  assert.equal(await panel.getByRole('button', { name: '导出 CSV' }).isDisabled(), true);
+  await filter.selectOption({ label: '全部' });
+  await panel.getByRole('cell', { name: '10', exact: true }).waitFor();
+  assert.equal(calls, 2);
 });
 
 async function createOrderChart(page, csv) {
@@ -308,7 +482,7 @@ for (const [rejectionType, recovery] of a2uiRejectionCases) {
     const csv = join(rig.profile, 'orders.csv');
     await writeFile(csv, 'month,orders\n1,10\n1,20\n2,7\n');
     const page = await (await rig.launch()).firstWindow();
-    const chat = page.getByRole('region', { name: '对话栏' });
+    const chat = page.getByRole('main', { name: '工作台' });
     await page.getByLabel('导入 CSV').setInputFiles(csv);
     await page.getByText('orders.csv', { exact: true }).waitFor({ timeout: 8000 });
     const input = chat.getByRole('textbox', { name: '问题' });
@@ -324,6 +498,8 @@ for (const [rejectionType, recovery] of a2uiRejectionCases) {
       ? /messages: missing/ : /请使用 Column、Row、Text 或 Button。/);
     assert.equal(await page.locator('[data-surface-id="rejected-chart"]').count(), 0);
     const dashboard = chat.locator('[data-surface-id="csv-dashboard"]');
+    const panel = artifactPanel(page);
+    assert.equal(await panel.count(), 0, 'a recovery should not open the panel without a click');
     const alert = chat.getByRole('alert');
     if (recovery === 'none') {
       assert.equal(await dashboard.count(), 0);
@@ -336,7 +512,9 @@ for (const [rejectionType, recovery] of a2uiRejectionCases) {
       await chat.getByRole('status').waitFor({ state: 'hidden', timeout: 8000 });
       assert.equal(await alert.count(), 0);
     } else if (recovery === 'dashboard') {
-      const plot = dashboard.locator('[data-chart] svg');
+      await dashboard.click();
+      assert.equal(await dashboard.getAttribute('aria-pressed'), 'true');
+      const plot = panel.locator('[data-chart] svg');
       await plot.locator('[aria-label="month: 1; 数值: 30"]').waitFor({ timeout: 8000 });
       await plot.locator('[aria-label="month: 2; 数值: 7"]').waitFor({ timeout: 8000 });
       assert.equal(await alert.count(), 0);
@@ -349,7 +527,7 @@ for (const [rejectionType, recovery] of a2uiRejectionCases) {
   });
 }
 
-test('notification navigation opens the originating narrow chat without deciding its pending approval', { timeout: 35000 }, async t => {
+test('notification navigation reveals the originating approval without deciding it', { timeout: 35000 }, async t => {
   const heldExport = holdFirstExport(t);
   const rig = await setup(t, heldExport.reply);
   const folder = join(rig.profile, 'orders-project');
@@ -362,11 +540,20 @@ test('notification navigation opens the originating narrow chat without deciding
   }, folder);
   const page = await app.firstWindow();
   const nav = page.getByRole('navigation', { name: '会话' });
-  await nav.getByRole('button', { name: '新建项目' }).click();
+  await nav.getByRole('button', { name: '新建对话' }).click();
   await nav.getByRole('button', { name: /orders-project/ }).waitFor();
   await createOrderChart(page, csv);
+  const outside = join(rig.profile, 'outside.csv');
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  }, outside);
+  await orderCard(page).click();
+  const panel = artifactPanel(page);
+  await panel.getByRole('button', { name: '导出 CSV' }).click();
+  await panel.getByRole('alert').filter({ hasText: '请将 CSV 导出到项目文件夹内。' }).waitFor();
+  await assert.rejects(readFile(outside), { code: 'ENOENT' });
+  await panel.getByRole('button', { name: '关闭' }).click();
   await page.setViewportSize({ width: 1040, height: 750 });
-  await page.getByRole('button', { name: '对话', exact: true }).click();
   const projects = await page.evaluate(() => window.scenix.projects());
   const origin = projects.find(project => project.label === 'orders-project');
   assert.ok(origin);
@@ -400,7 +587,6 @@ test('notification navigation opens the originating narrow chat without deciding
   await input.fill('导出仪表盘');
   await input.press('Enter');
   await heldExport.requested;
-  await page.getByRole('button', { name: '收起对话' }).click();
   await nav.getByRole('button', { name: '当前会话', exact: true }).click();
   await nav.getByRole('button', { name: '当前会话', exact: true }).and(nav.locator('[aria-current="true"]')).waitFor();
   const waiting = nav.getByRole('button', { name: /orders-project.*待审批/ });
@@ -414,31 +600,25 @@ test('notification navigation opens the originating narrow chat without deciding
   assert.equal(await app.evaluate((_electron, native) => native.click(), notification), true);
   await notification.dispose();
   await approval.waitFor({ timeout: 3500 });
+  await page.locator('.toolbar:visible').getByText('待审批', { exact: true }).waitFor();
   assert.equal(await waiting.getAttribute('aria-current'), 'true');
   assert.equal(await page.locator('.project-pane:visible').getAttribute('aria-label'), 'orders-project');
   assert.deepEqual(await readdir(folder), ['orders.csv']);
-  await page.getByRole('button', { name: '收起对话' }).click();
-  await approval.waitFor({ state: 'hidden' });
-  const pendingChat = page.getByRole('button', { name: /对话.*待审批/ });
-  await pendingChat.waitFor();
-  await pendingChat.click();
   await approval.getByRole('button', { name: '拒绝' }).press('Enter');
   await approval.waitFor({ state: 'hidden' });
-  await page.getByRole('button', { name: '对话', exact: true }).waitFor();
+  await input.waitFor();
   assert.deepEqual(await readdir(folder), ['orders.csv']);
 });
 
-test('a failed Canvas filter is visible with the chat closed and clears on retry', { timeout: 30000 }, async t => {
+test('a failed artifact filter is visible with the chat covered and clears on retry', { timeout: 30000 }, async t => {
   const rig = await setup(t);
   const csv = join(rig.profile, 'orders.csv');
   await writeFile(csv, 'month,region,orders\n1,north,10\n1,south,20\n');
   const page = await (await rig.launch()).firstWindow();
   await createOrderChart(page, csv);
-  await page.setViewportSize({ width: 1040, height: 750 });
-  await page.getByRole('button', { name: '对话', exact: true }).click();
-  await page.getByRole('button', { name: '展开到 Canvas' }).click();
-  const workbench = page.getByRole('main', { name: '工作台' });
-  const canvas = workbench.getByRole('complementary', { name: 'Canvas', exact: true });
+  await page.setViewportSize({ width: 860, height: 750 });
+  await orderCard(page).click();
+  const canvas = artifactPanel(page);
   const filter = canvas.getByRole('combobox', { name: 'region' });
   const [csvDir] = (await readdir(rig.profile)).filter(name => name.startsWith('scenix-csv-'));
   assert.ok(csvDir, 'the actual imported CSV database exists');
@@ -446,14 +626,14 @@ test('a failed Canvas filter is visible with the chat closed and clears on retry
   await rename(db, db + '.backup');
   try {
     await filter.selectOption({ label: 'north' });
-    await workbench.getByRole('alert').waitFor({ timeout: 4500 });
-    assert.equal(await page.getByRole('region', { name: '对话栏' }).isVisible(), false);
+    await canvas.getByRole('alert').waitFor({ timeout: 4500 });
+    assert.equal(await page.getByRole('textbox', { name: '问题' }).isVisible(), false);
   } finally {
     await rename(db + '.backup', db);
   }
-  await filter.selectOption({ label: 'south' });
-  await workbench.getByRole('alert').waitFor({ state: 'hidden', timeout: 4500 });
-  await canvas.locator('svg [aria-label*="数值: 20"]').waitFor({ timeout: 4500 });
+  await canvas.getByRole('button', { name: '重试', exact: true }).click();
+  await canvas.getByRole('alert').waitFor({ state: 'hidden', timeout: 4500 });
+  await canvas.locator('svg [aria-label*="数值: 10"]').waitFor({ timeout: 4500 });
 });
 
 test('chart bars and axis labels follow the workbench theme without recreating the chart', { timeout: 23000 }, async t => {
@@ -463,6 +643,7 @@ test('chart bars and axis labels follow the workbench theme without recreating t
   const page = await (await rig.launch()).firstWindow();
   await page.emulateMedia({ colorScheme: 'light' });
   await createOrderChart(page, csv);
+  await orderCard(page).click();
   const svg = page.locator('[data-chart] svg');
   const axis = svg.locator('.role-axis-label text').first();
   const bar = svg.locator('[aria-label*="数值: 30"]');
@@ -477,7 +658,6 @@ test('chart bars and axis labels follow the workbench theme without recreating t
   assert.notEqual(await labelColor(), before);
   assert.equal(await original.evaluate(node => node === document.querySelector('[data-chart] svg')), true);
   assert.equal(rig.requests.length, requests);
-  t.diagnostic('Additional loopback model requests for the chart theme change: 0');
 });
 
 test('an unconfigured profile stays in setup and cannot call the workbench', { timeout: 25000 }, async t => {
@@ -489,36 +669,44 @@ test('an unconfigured profile stays in setup and cannot call the workbench', { t
   assert.equal(rig.requests.length, 0);
 });
 
-test('a failed sample-setting write preserves the setting and can be retried through IPC', { timeout: 25000 }, async t => {
+test('a failed sample-setting write keeps the prior policy and leaves the chart mounted', { timeout: 30000 }, async t => {
   const rig = await setup(t);
+  const csv = join(rig.profile, 'orders.csv');
+  await writeFile(csv, 'month,region,orders\n1,north,10\n1,south,20\n');
   const page = await (await rig.launch()).firstWindow();
-  const restoredSamples = () => page.evaluate(async () => (
-    await window.scenix.request('local', { kind: 'restore' })
-  ).samples);
-  assert.equal(await restoredSamples(), true);
-  await setSampleSharing(page, true);
+  await createOrderChart(page, csv);
+  await page.setViewportSize({ width: 860, height: 750 });
+  await orderCard(page).click();
+  const canvas = artifactPanel(page);
+  const bar = canvas.locator('svg [aria-label*="数值: 30"]');
+  await bar.waitFor({ timeout: 8000 });
+  const expanded = await canvas.elementHandle();
+  assert.equal(await sampleSharing(page), true);
+  const requests = rig.requests.length;
 
-  // Force the real atomic rename to fail even if the runner has elevated file permissions.
+  // Force the real atomic rename to fail even with elevated file permissions.
   const history = join(rig.profile, 'electron', 'workspace-local.json');
   const backup = history + '.backup';
   await rename(history, backup);
   try {
     await mkdir(history);
     try {
-      await assert.rejects(setSampleSharing(page, false), /EISDIR|EEXIST|EPERM|ENOTEMPTY/);
-      assert.equal(await restoredSamples(), true);
+      await assert.rejects(setSampleSharing(page, false), /EISDIR|ENOTDIR|EEXIST|EPERM|ENOTEMPTY/);
+      assert.equal(await sampleSharing(page), true);
       assert.equal(JSON.parse(await readFile(backup, 'utf8')).samples, true);
+      assert.equal(await expanded.evaluate(node => node.isConnected), true);
+      await bar.waitFor();
     } finally {
       await rmdir(history);
     }
   } finally {
     await rename(backup, history);
   }
-
   await setSampleSharing(page, false);
-  assert.equal(await restoredSamples(), false);
+  assert.equal(await sampleSharing(page), false);
   assert.equal(JSON.parse(await readFile(history, 'utf8')).samples, false);
-  assert.equal(rig.requests.length, 0);
+  await bar.waitFor();
+  assert.equal(rig.requests.length, requests);
 });
 
 test('Scenix renders a Pi session inline and filters and restores a real CSV dashboard without another model request', { timeout: 55000 }, async t => {
@@ -530,6 +718,7 @@ test('Scenix renders a Pi session inline and filters and restores a real CSV das
   await mkdir(history);
   await writeFile(join(history, 'workspace-local.json'), JSON.stringify({ samples: false, turns: [], surfaces: [] }));
   const page = await (await rig.launch()).firstWindow();
+  assert.equal(await sampleSharing(page), false);
   const input = page.getByRole('textbox', { name: '问题' });
   const send = page.getByRole('button', { name: '发送' });
   await input.fill('生成互动卡片');
@@ -551,7 +740,8 @@ test('Scenix renders a Pi session inline and filters and restores a real CSV das
   assert.equal(requests.length, beforeImport);
   await input.fill('分析这份 CSV');
   await send.click();
-  const dashboard = page.locator('[data-surface-id="csv-dashboard"]');
+  await orderCard(page).click();
+  const dashboard = artifactPanel(page);
   const plot = dashboard.locator('[data-chart] svg');
   await plot.locator('[aria-label*="数值: 30"]').waitFor({ timeout: 10000 });
   await page.getByRole('status').waitFor({ state: 'hidden', timeout: 8000 });
@@ -559,10 +749,12 @@ test('Scenix renders a Pi session inline and filters and restores a real CSV das
   assert.match(JSON.stringify(csvRequest.at(-1).content), /internal_note/);
   assert.doesNotMatch(JSON.stringify(requests), /private-watermark|hidden-sample/);
   assert.doesNotMatch(JSON.stringify(csvRequest.at(-1).content), /sampleRows/);
+  assert.equal(await page.getByRole('textbox', { name: '请求内容' }).count(), 0);
   await input.fill(`读取原始文件：${csv}`);
   await input.press('Enter');
   const approval = page.getByRole('group', { name: '操作审批' });
   await approval.getByText(/发送给模型/).waitFor({ timeout: 8000 });
+  assert.equal(await approval.getByRole('button', { name: '始终允许所有操作' }).count(), 0);
   await approval.getByRole('button', { name: '拒绝' }).press('Enter');
   await page.getByRole('status').waitFor({ state: 'hidden', timeout: 8000 });
   const denied = requests.find(messages => messages.at(-1).tool_call_id === 'raw_read');
@@ -579,11 +771,13 @@ test('Scenix renders a Pi session inline and filters and restores a real CSV das
   assert.equal(await originalPlot.evaluate(node => node === document.querySelector('[data-chart] svg')), true);
   assert.equal(requests.length, beforeFilter);
 
-  await page.getByRole('button', { name: '展开到 Canvas' }).click();
-  const canvas = page.getByRole('complementary', { name: 'Canvas' });
-  await canvas.getByRole('combobox', { name: '布局' }).selectOption({ label: '宽屏' });
-  await canvas.getByRole('button', { name: '保存' }).click();
-  await canvas.getByText('已保存').waitFor({ timeout: 8000 });
+  const expanded = await dashboard.elementHandle();
+  await dashboard.getByRole('button', { name: '全屏', exact: true }).click();
+  assert.equal(await expanded.evaluate(node => node.isConnected), true);
+  await dashboard.getByRole('combobox', { name: '布局' }).selectOption({ label: '宽屏' });
+  await dashboard.getByRole('button', { name: '保存' }).click();
+  await dashboard.getByText('已保存').waitFor({ timeout: 8000 });
+  await dashboard.getByRole('button', { name: '退出全屏', exact: true }).click();
   const otherCsv = join(profile, 'unrelated.csv');
   await writeFile(otherCsv, 'foreign_only\nforeign-watermark\n');
   await page.getByLabel('导入 CSV').setInputFiles(otherCsv);
@@ -593,7 +787,7 @@ test('Scenix renders a Pi session inline and filters and restores a real CSV das
   await writeFile(csv, 'month,region,orders,internal_note\n1,north,40,updated-secret\n2,north,15,other\n');
   const reopened = await (await rig.launch()).firstWindow();
   await reopened.getByRole('button', { name: '打开已保存的 Canvas' }).click();
-  const saved = reopened.getByRole('complementary', { name: 'Canvas' });
+  const saved = artifactPanel(reopened);
   const savedPlot = saved.locator('[data-chart] svg');
   await savedPlot.locator('[aria-label*="数值: 30"]').waitFor({ timeout: 8000 });
   assert.equal(await saved.getByRole('combobox', { name: '布局' }).inputValue(), 'wide');
@@ -612,9 +806,10 @@ test('Scenix renders a Pi session inline and filters and restores a real CSV das
   await saved.getByLabel('替换 Canvas CSV').setInputFiles(replacement);
   await saved.getByRole('button', { name: '刷新' }).click();
   await savedPlot.locator('[aria-label*="数值: 61"]').waitFor({ timeout: 8000 });
-  await reopened.getByText('updated-orders.csv', { exact: true }).waitFor({ timeout: 4000 });
+  await saved.getByText('updated-orders.csv', { exact: true }).waitFor({ timeout: 4000 });
   assert.equal(requests.length, beforeRefresh);
 
+  assert.equal(await sampleSharing(reopened), false);
   await setSampleSharing(reopened, true);
   await reopened.getByRole('textbox', { name: '问题' }).fill('分析这份 CSV');
   await reopened.getByRole('button', { name: '发送' }).click();
@@ -683,7 +878,7 @@ test('project sessions are queued independently and approvals never grant trust 
   };
 
   for (const name of names) {
-    await nav.getByRole('button', { name: '新建项目' }).click({ timeout: 3000 });
+    await nav.getByRole('button', { name: '新建对话' }).click({ timeout: 3000 });
     await project(name).waitFor();
     await send('并行 ' + name);
   }
@@ -796,7 +991,7 @@ test('a card is refused once the dashboard has been shown in the same turn', { t
 
   const refusal = rig.requests.at(-1).find(message => message.tool_call_id === 'extra_card');
   assert.match(JSON.stringify(refusal.content), /仪表盘已经显示/);
-  const chat = page.getByRole('region', { name: '对话栏' });
+  const chat = page.getByRole('main', { name: '工作台' });
   await chat.getByRole('status').waitFor({ state: 'hidden', timeout: 8000 });
   assert.equal(await chat.getByRole('alert').count(), 0);
   assert.equal(await page.locator('[data-surface-id="card"]').count(), 0);
