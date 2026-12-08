@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,6 +27,7 @@ async function setup(t) {
   });
   return {
     profile, close,
+    get app() { return instance; },
     async window({ width, height } = {}) {
       instance = await electron.launch({
         cwd: appDir,
@@ -43,6 +45,201 @@ async function setup(t) {
 async function send(page, question) {
   await page.getByRole('textbox', { name: '问题' }).fill(question);
   await page.getByRole('button', { name: '发送', exact: true }).click();
+}
+
+const switchCases = {
+  deny: 'busy and awaiting approval queue a Runtime switch without deciding or starting it',
+  crash: 'old CLI exit invalidates its approval before applying queued Runtime',
+  commit: 'old CLI exit waits for an accepted persistent approval to finish before switching',
+  failedCommit: 'old CLI exit does not grant persistent approval if its policy write fails',
+};
+for (const [scenario, name] of Object.entries(switchCases)) {
+  test(name, { timeout: 45000 }, t => queuedSwitch(t, scenario));
+}
+
+async function holdPolicyCommit(app, path, fail) {
+  await app.evaluate((_, { path, fail }) => {
+    const fs = process.getBuiltinModule('fs/promises');
+    const cp = process.getBuiltinModule('child_process');
+    const { syncBuiltinESMExports } = process.getBuiltinModule('module');
+    const reached = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const exited = Promise.withResolvers();
+    // Gate only the tested policy path, including the pre-fix direct-write implementation.
+    const { writeFile, rename } = fs;
+    const hold = async () => {
+      reached.resolve();
+      await release.promise;
+      if (fail) throw new Error('fixture policy write failed');
+    };
+    fs.writeFile = async (...args) => {
+      if (args[0] === path && args[1] === 'allow-all') await hold();
+      return writeFile(...args);
+    };
+    fs.rename = async (...args) => {
+      if (args[1] === path) await hold();
+      return rename(...args);
+    };
+    const { spawn } = cp;
+    cp.spawn = (...args) => {
+      const child = spawn(...args);
+      if (args[0].endsWith('/claude') && args[1][0] === '-p') {
+        child.once('close', () => setImmediate(exited.resolve));
+      }
+      return child;
+    };
+    syncBuiltinESMExports();
+    globalThis.policyCommitFixture = { reached, release, exited };
+  }, { path, fail });
+}
+
+async function queuedSwitch(t, scenario) {
+  const crashed = scenario !== 'deny';
+  const failedCommit = scenario === 'failedCommit';
+  const committing = scenario === 'commit' || failedCommit;
+  const rig = await setup(t);
+  const folder = join(rig.profile, 'queue-project');
+  const csv = join(folder, 'sales.csv');
+  const started = join(rig.profile, 'codex-started');
+  await mkdir(folder);
+  await writeFile(csv, 'region,orders\nnorth,10\nsouth,20\n');
+  await writeFile(join(rig.profile, 'codex'), `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args[0] === '--version') console.log('codex-cli 0.173.0');
+else if (args[0] === 'login') console.log('Logged in using ChatGPT');
+else {
+  require('node:fs').writeFileSync(${JSON.stringify(started)}, args.at(-1));
+  console.log(JSON.stringify({type:'item.completed', item:{type:'agent_message', text:'Codex 已回复'}}));
+  console.log(JSON.stringify({type:'turn.completed'}));
+}`, { mode: 0o700 });
+  const release = join(rig.profile, 'release');
+  const exit = join(rig.profile, 'exit');
+  await writeFile(join(rig.profile, 'claude'), `#!${process.execPath}
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+if (args[0] === '--version') console.log('2.1.312 (Claude Code)');
+else if (args.includes('--help')) console.log('  --effort <level>  low, high');
+else if (args[0] === 'auth') console.log(JSON.stringify({loggedIn:true}));
+else process.stdin.once('data', async () => {
+  const {url, headers} = JSON.parse(fs.readFileSync(args[args.indexOf('--mcp-config') + 1], 'utf8')).mcpServers.scenix;
+  async function tool(name, args) {
+    const res = await fetch(url, {method:'POST', headers:{...headers, 'content-type':'application/json', accept:'application/json, text/event-stream'},
+      body: JSON.stringify({jsonrpc:'2.0', id:1, method:'tools/call', params:{name, arguments:args}})});
+    return (await res.json()).result;
+  }
+  await tool('csv_dashboard', {title:'审批测试图表', dimension:'region', metric:'orders'});
+  while (!fs.existsSync(${JSON.stringify(release)})) await new Promise(resolve => setTimeout(resolve, 20));
+  const crash = setInterval(() => { if (fs.existsSync(${JSON.stringify(exit)})) process.exit(17); }, 20);
+  const result = await tool('export_dashboard_csv', {});
+  clearInterval(crash);
+  console.log(JSON.stringify({type:'result', result:result.isError ? '旧轮已收到拒绝' : '旧轮导出成功'}));
+});`, { mode: 0o700 });
+  const userData = join(rig.profile, 'electron');
+  await mkdir(userData);
+  await writeFile(join(userData, 'onboarding.json'), JSON.stringify({ format: 1, diskAccess: 'ask', runtimes:
+    ['claude-code', 'codex'].map(id => ({ id, model: 'default', effort: 'default' })) }));
+  const id = createHash('sha256').update(folder).digest('hex');
+  await writeFile(join(userData, 'projects.json'), JSON.stringify([{ id, folder, label: 'queue-project' }]));
+  const page = await rig.window({ width: 1280, height: 790 });
+  page.setDefaultTimeout(8000);
+  await page.getByRole('navigation', { name: '会话' }).getByRole('button', { name: 'queue-project' }).click();
+  const pane = page.locator('.project-pane:visible');
+  const policy = join(userData, `permissions-${id}`);
+  if (committing) await holdPolicyCommit(rig.app, policy, failedCommit);
+  await pane.getByLabel('导入 CSV').setInputFiles(csv);
+  await page.getByText('sales.csv', { exact: true }).waitFor();
+  await send(page, '旧轮');
+  await page.getByRole('button', { name: /^审批测试图表/ }).waitFor();
+  await pane.getByRole('button', { name: 'Claude Code Runtime' }).click();
+  const picker = page.getByRole('combobox', { name: 'Runtime', exact: true });
+  await picker.selectOption('codex', { timeout: 4500 });
+  const pending = page.getByText(/本轮完成后切换/);
+  await pending.waitFor();
+  if (crashed) {
+    await page.evaluate(workspace => {
+      const events = [];
+      window.approvalExitEvents = events;
+      window.scenix.onEvent(event => {
+        if (event.workspaceId === workspace) events.push(event);
+      });
+    }, id);
+  }
+  await writeFile(release, 'go');
+  const approval = page.getByRole('group', { name: '操作审批' });
+  await approval.waitFor();
+  await picker.selectOption('claude-code');
+  await pending.waitFor({ state: 'hidden' });
+  await picker.selectOption('codex');
+  await pending.waitFor();
+  await page.getByText('待切换至：Codex', { exact: true }).waitFor();
+  assert.equal(await pane.getByRole('alert').count(), 0);
+  assert.equal(await pane.getByRole('button', { name: 'Claude Code Runtime' }).count(), 1);
+  assert.equal(await approval.isVisible(), true);
+  await assert.rejects(access(started), { code: 'ENOENT' });
+  await page.getByRole('button', { name: '收起' }).click();
+  await pending.waitFor();
+  if (crashed) {
+    if (committing) {
+      await page.evaluate(workspace => {
+        const approval = window.approvalExitEvents.find(event => event.type === 'approval' && event.approval).approval;
+        window.policyDecision = window.scenix.request(workspace, { kind: 'permission-decision', id: approval.id, choice: 'always' })
+          .then(() => 'committed', failure => String(failure));
+      }, id);
+      await rig.app.evaluate(() => globalThis.policyCommitFixture.reached.promise);
+    }
+    await writeFile(exit, 'exit');
+    if (committing) {
+      await rig.app.evaluate(() => globalThis.policyCommitFixture.exited.promise);
+      try {
+        const state = await page.evaluate(workspace => window.scenix.request(workspace, { kind: 'runtime-options' }), id);
+        assert.equal(state.selection.id, 'claude-code');
+        assert.equal(state.queuedSelection?.id, 'codex');
+        assert.equal(await approval.isVisible(), true);
+        await assert.rejects(access(policy), { code: 'ENOENT' });
+      } finally {
+        await rig.app.evaluate(() => globalThis.policyCommitFixture.release.resolve());
+      }
+      const decision = await page.evaluate(() => window.policyDecision);
+      if (failedCommit) assert.match(decision, /未能保存项目权限/);
+      else assert.equal(decision, 'committed');
+    }
+    await pane.getByRole('alert').filter({ hasText: '本机 Runtime 未完成' }).waitFor();
+  } else {
+    await approval.getByRole('button', { name: '拒绝' }).click();
+    await page.getByText('旧轮已收到拒绝', { exact: true }).waitFor();
+  }
+  await pending.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Codex Runtime' }).waitFor();
+  if (crashed) {
+    const events = await page.evaluate(() => window.approvalExitEvents);
+    const invalidated = events.findIndex(event => event.type === 'approval' && event.approval === null);
+    const failed = events.findIndex(event => event.type === 'phase' && event.phase === 'failed');
+    const switched = events.findIndex(event => event.type === 'runtime-selection' && event.selection.id === 'codex');
+    assert.ok(invalidated >= 0 && failed > invalidated && switched > failed, JSON.stringify(events));
+    const trust = events.findIndex(event => event.type === 'trust' && event.enabled);
+    if (scenario === 'commit') assert.ok(trust >= 0 && trust < invalidated, JSON.stringify(events));
+    else assert.equal(trust, -1);
+    assert.equal(await approval.count(), 0);
+    const staleId = events.find(event => event.type === 'approval' && event.approval).approval.id;
+    await assert.rejects(() => page.evaluate(({ id, staleId }) => window.scenix.request(id,
+      { kind: 'permission-decision', id: staleId, choice: 'once' }), { id, staleId }), /已结束/);
+  }
+  await assert.rejects(access(started), { code: 'ENOENT' });
+  assert.deepEqual(await readdir(folder), ['sales.csv']);
+  const trusted = await page.evaluate(workspace => window.scenix.request(workspace, { kind: 'permission-status' }), id);
+  assert.equal(trusted, scenario === 'commit');
+  if (trusted) assert.equal(await readFile(policy, 'utf8'), 'allow-all');
+  else await assert.rejects(access(policy), { code: 'ENOENT' });
+  await assert.rejects(() => page.evaluate(id => window.scenix.request(id, { kind: 'action', turnId: 'test-action', action: {
+    name: 'test', surfaceId: 'card', sourceComponentId: 'button', timestamp: new Date().toISOString(), context: {},
+  } }), id), /请先从输入框继续/);
+  await assert.rejects(access(started), { code: 'ENOENT' });
+  const other = await page.evaluate(() => window.scenix.request('local', { kind: 'runtime-options' }));
+  assert.equal(other.selection.id, 'claude-code');
+  assert.equal(other.queuedSelection, undefined);
+  await send(page, '下一条显式消息');
+  await page.getByText('Codex 已回复', { exact: true }).waitFor();
+  assert.equal(await readFile(started, 'utf8'), '下一条显式消息');
 }
 
 test('C onboarding skips account for detected CLI, applies chosen effort on first turn and restores on restart', { timeout: 65000 }, async t => {

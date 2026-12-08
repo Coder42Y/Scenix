@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildCodexArgs, codexRuntime } from '../src/runtimes/codex.mjs';
-import { buildDashboardHandoff, locateHandoffLauncher, prepareCodexTurn } from '../src/runtimes/codex-handoff.mjs';
+import { buildDashboardHandoff, canvasAnalysisKey, createHandoffSummaryStore, locateHandoffLauncher, prepareCodexTurn } from '../src/runtimes/codex-handoff.mjs';
 import { startToolServer } from '../src/mcp-server.mjs';
 import { openCliWorkspace } from '../src/workspace-runtime.mjs';
 
@@ -13,7 +13,7 @@ const schema = [{ name: 'region', type: 'VARCHAR' }, { name: 'orders', type: 'BI
 const handoff = buildDashboardHandoff({ columns: schema, query: { title: '标题', dimension: 'region', metric: 'orders', aggregation: 'sum' } });
 const summary = { goal: 'continue-analysis', completed: 'updated-canvas', todo: 'answer-request' };
 
-test('handoff is query-only and an incompatible metric does not become a count', () => {
+test('handoff without scoped context is query-only and an incompatible metric does not become a count', () => {
   const query = { ...handoff.canvas, source: '/synthetic/orders.csv', results: ['RAW_ROW'], title: 'private title' };
   assert.deepEqual(buildDashboardHandoff({ query, columns: schema }), {
     version: 1, canvas: { dimension: 'region', metric: 'orders', aggregation: 'sum' },
@@ -47,6 +47,41 @@ test('Codex same-turn schema gate allows approved tools, suppresses samples and 
   active = false;
   await assert.rejects(invoke('csv_dashboard'), /请求已结束/);
   assert.equal(changes, 1);
+});
+
+test('a gated summary persists locally and only strictly scoped facts from the last two turns are reused', async t => {
+  const profile = await mkdtemp(join(tmpdir(), 'scenix-summary-test-'));
+  t.after(() => rm(profile, { recursive: true, force: true }));
+  const path = join(profile, 'handoff-local.json');
+  const turn = prepareCodexTurn({ handoff, current: () => true, toolOptions: {} });
+  const prepare = turn.toolset.tools.find(tool => tool.name === 'prepare_handoff');
+  assert.throws(() => turn.finish(), /未完成本轮交接/);
+  for (const extra of [{ sessionId: 'PROVIDER_ID' }, { approval: 'OLD_APPROVAL' }, { rows: ['RAW_ROW'] }]) {
+    await assert.rejects(prepare.execute({ ...summary, ...extra }), /摘要无效/);
+  }
+  await prepare.execute(summary);
+  const stamp = 'a'.repeat(64);
+  const analysisKey = canvasAnalysisKey(stamp, handoff.canvas);
+  await createHandoffSummaryStore(path).save(turn.finish(), analysisKey);
+  assert.equal((await stat(path)).mode & 0o777, 0o600);
+  const saved = await createHandoffSummaryStore(path).load();
+  assert.deepEqual(saved, { ...summary, analysisKey });
+  const query = { ...handoff.canvas, title: 'PRIVATE_TITLE', rows: ['RAW_ROW'], password: 'PRIVATE_KEY' };
+  const fact = { analysisKey, completed: 'updated-canvas' };
+  const build = turns => buildDashboardHandoff({ query, columns: schema, stamp, saved, turns });
+  assert.deepEqual(build([
+    { fact, question: 'TOO_OLD' }, { fact, answer: 'RAW_ROW', approval: 'OLD_APPROVAL' }, { fact, sessionId: 'PROVIDER_ID' },
+  ]), { ...handoff, summary, turns: [{ completed: 'updated-canvas' }, { completed: 'updated-canvas' }] });
+  const material = build([{ fact }, { question: 'PRIVATE_CHAT' }, { fact }]);
+  assert.deepEqual(material.turns, [{ completed: 'updated-canvas' }]);
+  const next = prepareCodexTurn({ handoff: material, current: () => true, toolOptions: {} });
+  assert.match(next.prompt('继续'), /"summary":\{"goal":"continue-analysis","completed":"updated-canvas","todo":"answer-request"\}/);
+  assert.doesNotMatch(next.prompt('继续'), new RegExp(`${analysisKey}|PRIVATE_|RAW_ROW|OLD_APPROVAL|PROVIDER_ID`));
+  assert.deepEqual(buildDashboardHandoff({ query, columns: schema, stamp: 'b'.repeat(64), saved, turns: [{ fact }] }), handoff);
+  assert.deepEqual(buildDashboardHandoff({ query, columns: [], stamp, saved, turns: [{ fact }] }), { version: 1 });
+  assert.throws(() => prepareCodexTurn({ handoff: { ...material, turns: Array(3).fill(material.turns[0]) }, current: () => true, toolOptions: {} }));
+  await writeFile(path, JSON.stringify({ ...saved, sessionId: 'PROVIDER_ID' }));
+  assert.equal(await createHandoffSummaryStore(path).load(), undefined);
 });
 
 test('missing verified canvas requires clarification and never opens a chart write', async () => {
@@ -104,7 +139,7 @@ const assert = require('node:assert/strict');
     isolatedCodex, getServer: () => server, onText() {}, toolOptions: { dashboard(query) { charts.push(query); return 2; } } });
   t.after(() => workspace.dispose());
   assert.deepEqual(charts, []);
-  await workspace.prompt('Synthetic user prompt', { model: 'default', effort: 'default' }, handoff);
+  assert.deepEqual(await workspace.prompt('Synthetic user prompt', { model: 'default', effort: 'default' }, handoff), summary);
   assert.deepEqual(charts, [{ title: 'Monthly', dimension: 'month', metric: 'orders', aggregation: 'sum' }]);
   await writeFile(launcher, '# modified after selection', { mode: 0o700 });
   await assert.rejects(workspace.prompt('Synthetic user prompt', { model: 'default', effort: 'default' }, handoff), /本机 Runtime 未完成/);

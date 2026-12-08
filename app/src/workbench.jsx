@@ -32,15 +32,19 @@ export function useMedia(query) {
   return matches;
 }
 
-export function RuntimeControl({ options, busy, onChange, onRecoverBuiltin }) {
+export function RuntimeControl({ options, changing, onChange, onRecoverBuiltin }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef(null);
   const anchor = useRef(null);
   const popupId = useId();
   const selected = options?.selection;
-  const choice = options?.choices.find(item => item.id === selected?.id);
-  const model = choice?.models.find(item => item.id === selected?.model);
+  const queued = options?.queuedSelection;
+  const target = queued ?? selected;
+  const choice = options?.choices?.find(item => item.id === target?.id);
+  const targetModel = choice?.models.find(item => item.id === target?.model);
+  const currentModel = options?.choices?.find(item => item.id === selected?.id)?.models.find(item => item.id === selected?.model);
   const label = selected?.id === 'fixture' ? 'Pi' : runtimeLabel[selected?.id] ?? 'Runtime';
+  const pending = queued && `本轮完成后切换：${runtimeLabel[queued.id] ?? label}`;
 
   useEffect(() => {
     if (!open) return;
@@ -60,9 +64,9 @@ export function RuntimeControl({ options, busy, onChange, onRecoverBuiltin }) {
       }
     }}>
       <button type="button" ref={trigger} className="runtime-chip" aria-label={label === 'Runtime' ? label : `${label} Runtime`} aria-haspopup="dialog"
-        aria-description={onRecoverBuiltin ? 'Scenix 内置需要恢复' : undefined}
+        aria-description={pending ?? (onRecoverBuiltin ? 'Scenix 内置需要恢复' : undefined)}
         aria-expanded={open} aria-controls={open ? popupId : undefined} onClick={() => setOpen(!open)}>
-        {label} {selected && <small>{model?.label ?? selected.model}</small>} {onRecoverBuiltin && <span aria-hidden="true">· 内置待恢复</span>} <Icon name="chevron" />
+        {label} {pending ? <span className="runtime-pending" aria-hidden="true">本轮完成后切换</span> : selected && <small>{currentModel?.label ?? selected.model}</small>} {onRecoverBuiltin && <span aria-hidden="true">· 内置待恢复</span>} <Icon name="chevron" />
       </button>
       {open && (
         <section id={popupId} className="runtime-popover" role="dialog" aria-label="Runtime">
@@ -81,20 +85,21 @@ export function RuntimeControl({ options, busy, onChange, onRecoverBuiltin }) {
           {selected && choice ? <>
             <div className="runtime-current">
               <strong>{label}</strong><Icon name="check" />
-              <small>{model?.label ?? selected.model} · 思考：{effortLabel[selected.effort]}</small>
+              <small>{currentModel?.label ?? selected.model} · 思考：{effortLabel[selected.effort]}</small>
+              {queued && <small role="status">待切换至：{runtimeLabel[queued.id] ?? label}</small>}
             </div>
             {choice.models.length > 0 && <div className="runtime-selectors">
-              {options.choices.length > 1 && <label>Runtime<select value={selected.id} disabled={busy}
-                onChange={event => onChange(options.choices.find(item => item.id === event.target.value))}>
+              {options.choices.length > 1 && <label>Runtime<select value={target.id} disabled={changing}
+                onChange={event => onChange(event.target.value === selected.id ? selected : options.choices.find(item => item.id === event.target.value))}>
                 {options.choices.map(item => <option value={item.id} key={item.id}>{runtimeLabel[item.id]}</option>)}
               </select></label>}
-              <label>模型<select value={selected.model} disabled={busy}
-                onChange={event => onChange(chooseModel(selected, choice.models, event.target.value))}>
+              <label>模型<select value={target.model} disabled={changing}
+                onChange={event => onChange(chooseModel(target, choice.models, event.target.value))}>
                 {choice.models.map(item => <option value={item.id} key={item.id}>{item.label}</option>)}
               </select></label>
-              <label>思考强度<select value={selected.effort} disabled={busy}
-                onChange={event => onChange({ ...selected, effort: event.target.value })}>
-                {model?.levels.map(level => <option value={level} key={level}>{effortLabel[level]}</option>)}
+              <label>思考强度<select value={target.effort} disabled={changing}
+                onChange={event => onChange({ ...target, effort: event.target.value })}>
+                {targetModel?.levels.map(level => <option value={level} key={level}>{effortLabel[level]}</option>)}
               </select></label>
             </div>}
           </> : <p aria-live="polite">{options ? '无法读取 Runtime 配置。' : '正在读取 Runtime 配置'}</p>}
