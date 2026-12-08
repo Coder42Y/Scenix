@@ -258,6 +258,74 @@ async function createOrderChart(page, csv) {
   await page.getByRole('status').waitFor({ state: 'hidden', timeout: 8000 });
 }
 
+const a2uiRejectionCases = ['Chart', 'missing messages'].flatMap(type =>
+  ['none', 'dashboard', 'card'].map(recovery => [type, recovery]));
+for (const [rejectionType, recovery] of a2uiRejectionCases) {
+  const outcome = recovery === 'none' ? 'shows a retry hint without a dashboard' : `allows ${recovery} recovery`;
+  test(`A2UI ${rejectionType} rejection ${outcome}`, { timeout: 35000 }, async t => {
+    const rig = await setup(t, async (response, messages) => {
+      const last = messages.at(-1);
+      if (last.role === 'user') {
+        if (JSON.stringify(last.content).includes('只回复文字')) return respond(response, undefined, '这次只回复文字。');
+        return respond(response, tool('invalid_chart', 'a2ui_render', rejectionType === 'missing messages' ? {} : { messages: [
+          { version, createSurface: { surfaceId: 'rejected-chart', catalogId } },
+          { version, updateComponents: { surfaceId: 'rejected-chart', components: [
+            { id: 'root', component: 'Chart', spec: { mark: 'bar' }, rows: { path: '/rows' } },
+          ] } },
+        ] }));
+      }
+      if (last.tool_call_id === 'invalid_chart') {
+        if (recovery === 'dashboard') return respond(response, tool('correct_dashboard', 'csv_dashboard', {
+          title: '按月统计订单', dimension: 'month', metric: 'orders',
+        }));
+        if (recovery === 'card') return respond(response, fixture([{ role: 'user', content: '生成订单摘要卡片' }]));
+      }
+      respond(response, undefined, '已完成。');
+    });
+    const csv = join(rig.profile, 'orders.csv');
+    await writeFile(csv, 'month,orders\n1,10\n1,20\n2,7\n');
+    const page = await (await rig.launch()).firstWindow();
+    const chat = page.getByRole('region', { name: '对话栏' });
+    await page.getByLabel('导入 CSV').setInputFiles(csv);
+    await page.getByText('orders.csv', { exact: true }).waitFor({ timeout: 8000 });
+    const input = chat.getByRole('textbox', { name: '问题' });
+    await input.fill(recovery === 'card' ? '生成订单摘要卡片' : '按月统计订单总数，生成图表');
+    await input.press('Enter');
+    await chat.getByText('已完成。', { exact: true }).waitFor({ timeout: 8000 });
+    await chat.getByRole('status').waitFor({ state: 'hidden', timeout: 8000 });
+
+    assert.equal(rig.requests.length, recovery === 'none' ? 2 : 3);
+    const rejection = rig.requests[1].at(-1);
+    assert.equal(rejection.tool_call_id, 'invalid_chart');
+    assert.match(JSON.stringify(rejection.content), rejectionType === 'missing messages'
+      ? /messages: missing/ : /请使用 Column、Row、Text 或 Button。/);
+    assert.equal(await page.locator('[data-surface-id="rejected-chart"]').count(), 0);
+    const dashboard = chat.locator('[data-surface-id="csv-dashboard"]');
+    const alert = chat.getByRole('alert');
+    if (recovery === 'none') {
+      assert.equal(await dashboard.count(), 0);
+      assert.equal(await chat.locator('[data-chart] svg').count(), 0);
+      assert.equal(await alert.isVisible(), true, 'expected a visible alert after the model stopped');
+      assert.match(await alert.innerText(), /未能生成.*请重试/);
+      await input.fill('只回复文字');
+      await input.press('Enter');
+      await chat.getByText('这次只回复文字。', { exact: true }).waitFor({ timeout: 8000 });
+      await chat.getByRole('status').waitFor({ state: 'hidden', timeout: 8000 });
+      assert.equal(await alert.count(), 0);
+    } else if (recovery === 'dashboard') {
+      const plot = dashboard.locator('[data-chart] svg');
+      await plot.locator('[aria-label="month: 1; 数值: 30"]').waitFor({ timeout: 8000 });
+      await plot.locator('[aria-label="month: 2; 数值: 7"]').waitFor({ timeout: 8000 });
+      assert.equal(await alert.count(), 0);
+    } else {
+      assert.equal(rig.requests[2].at(-1).tool_call_id, 'create_card');
+      await chat.locator('[data-surface-id="card"]').getByText('原始标题', { exact: true }).waitFor({ timeout: 8000 });
+      assert.equal(await dashboard.count(), 0);
+      assert.equal(await alert.count(), 0, 'a successful A2UI retry should clear the error');
+    }
+  });
+}
+
 test('a collapsed narrow chat exposes pending approval and opens it when returning to the project', { timeout: 35000 }, async t => {
   const rig = await setup(t);
   const folder = join(rig.profile, 'orders-project');
@@ -626,6 +694,9 @@ test('a card is refused once the dashboard has been shown in the same turn', { t
 
   const refusal = rig.requests.at(-1).find(message => message.tool_call_id === 'extra_card');
   assert.match(JSON.stringify(refusal.content), /仪表盘已经显示/);
+  const chat = page.getByRole('region', { name: '对话栏' });
+  await chat.getByRole('status').waitFor({ state: 'hidden', timeout: 8000 });
+  assert.equal(await chat.getByRole('alert').count(), 0);
   assert.equal(await page.locator('[data-surface-id="card"]').count(), 0);
   assert.equal(await page.locator('[data-surface-id="csv-dashboard"]').count(), 1);
 });

@@ -66,6 +66,8 @@ function createWorkspace({ project, queue, getModel, publish }) {
   let agent;
   let activeTurn;
   let activeEntry;
+  let a2uiRejected = false;
+  let dashboardShownThisTurn = false;
   let panel;
   let busy = false;
   const historyPath = join(home, `workspace-${project.id}.json`);
@@ -122,6 +124,8 @@ function createWorkspace({ project, queue, getModel, publish }) {
     }
     history.surfaces.push({ turnId: activeTurn, messages });
     publish({ type: 'surface', turnId: activeTurn, messages });
+    // Clear an earlier rejection only after a nonempty retry actually renders.
+    if (messages.length > 0) a2uiRejected = false;
   }
 
   function renderDashboard(next, { dataOnly = false } = {}) {
@@ -144,6 +148,7 @@ function createWorkspace({ project, queue, getModel, publish }) {
       tree: dashboardTree(query, options, query.title),
       dataModel: { rows, selection: null, note: coverageNote(query, rows.length, total) },
     });
+    dashboardShownThisTurn = true;
     return rows.length;
   }
 
@@ -267,6 +272,7 @@ function createWorkspace({ project, queue, getModel, publish }) {
             csv: agentCsv,
             render: renderModelOutput,
             dashboard: showDashboard,
+            onA2uiRejected: () => { a2uiRejected = true; },
             exportDashboard: project.folder ? exportDashboard : undefined,
             sampleEnabled: () => history.samples,
             onText: delta => {
@@ -280,6 +286,8 @@ function createWorkspace({ project, queue, getModel, publish }) {
           await agent.prompt(prompt);
           const last = agent.messages.at(-1);
           if (last?.role === 'assistant' && last.stopReason === 'error') throw new Error(last.errorMessage);
+          // A normal stop does not mean the rejected render was recovered.
+          if (a2uiRejected && !dashboardShownThisTurn) throw new Error('未能生成图表，请重试。');
         }, () => phase('queued'));
         phase('complete');
       } catch (error) {
@@ -292,6 +300,8 @@ function createWorkspace({ project, queue, getModel, publish }) {
       busy = false;
       activeTurn = undefined;
       activeEntry = undefined;
+      a2uiRejected = false;
+      dashboardShownThisTurn = false;
     }
   }
 
