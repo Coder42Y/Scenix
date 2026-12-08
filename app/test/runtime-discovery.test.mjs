@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -28,6 +28,40 @@ test('requires an affirmative login status, not merely a CLI version', async t =
     ['claude-code', 'signed-out', '2.1.12'], ['codex', 'ready', '0.173.0'],
     ['agy', 'missing', undefined], ['pi', 'missing', undefined],
   ]);
+});
+
+test('disabled Codex discovery and onboarding never probe or restore the CLI', async t => {
+  const options = await fixture(t, {
+    claude: `case "$1" in --version) echo '2.1.12';; auth) echo '{"loggedIn":true}';; esac`,
+    codex: `echo "$1" >> codex-started
+if [ "$1" = --version ]; then echo 'codex-cli 0.173.0'; else echo 'Logged in using ChatGPT'; fi`,
+  });
+  const { createOnboarding } = await import('../src/onboarding.mjs');
+  const path = join(options.cwd, 'onboarding.json');
+  const marker = join(options.cwd, 'codex-started');
+  const scan = () => discover({ ...options, codexAllowed: false });
+  const open = () => createOnboarding({ path, discover: scan, credentials: { list: async () => [] } });
+  const codex = { id: 'codex', model: 'default', effort: 'default' };
+  const claude = { ...codex, id: 'claude-code' };
+  const config = { diskAccess: 'ask', runtimes: [codex] };
+  assert.deepEqual((await scan()).map(({ id, status }) => [id, status]), [
+    ['claude-code', 'ready'], ['agy', 'missing'], ['pi', 'missing'],
+  ]);
+  await assert.rejects((await open()).finish(config), /Runtime 或模型不再可用/);
+  await assert.rejects(access(path), { code: 'ENOENT' });
+  for (const runtimes of [[codex], [codex, claude]]) {
+    const document = JSON.stringify({ ...config, format: 1, runtimes });
+    await writeFile(path, document);
+    const onboarding = await open();
+    const choices = runtimes.filter(item => item.id !== 'codex');
+    assert.deepEqual(await onboarding.status(), { ready: !!choices.length, repair: !choices.length, choices });
+    assert.equal(onboarding.binding('codex'), undefined);
+    assert.deepEqual(onboarding.choices(), choices);
+    assert.equal(await readFile(path, 'utf8'), document);
+  }
+  await assert.rejects(access(marker), { code: 'ENOENT' });
+  assert.equal((await discover(options)).find(item => item.id === 'codex')?.status, 'ready');
+  assert.equal(await readFile(marker, 'utf8'), '--version\nlogin\n');
 });
 
 test('does not publish raw subprocess output or claim an unsupported adapter is ready', async t => {

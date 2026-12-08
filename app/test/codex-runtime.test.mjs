@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { access, chmod, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { buildCodexArgs, codexRuntime } from '../src/runtimes/codex.mjs';
 import { buildDashboardHandoff, canvasAnalysisKey, createHandoffSummaryStore, locateHandoffLauncher, prepareCodexTurn } from '../src/runtimes/codex-handoff.mjs';
@@ -136,7 +136,7 @@ const assert = require('node:assert/strict');
   t.after(() => server.close());
   const charts = [];
   const workspace = openCliWorkspace({ binding: { id: 'codex', executable: legacy }, project: {}, profile,
-    isolatedCodex, getServer: () => server, onText() {}, toolOptions: { dashboard(query) { charts.push(query); return 2; } } });
+    codexAllowed: true, isolatedCodex, getServer: () => server, onText() {}, toolOptions: { dashboard(query) { charts.push(query); return 2; } } });
   t.after(() => workspace.dispose());
   assert.deepEqual(charts, []);
   assert.deepEqual(await workspace.prompt('Synthetic user prompt', { model: 'default', effort: 'default' }, handoff), summary);
@@ -144,6 +144,37 @@ const assert = require('node:assert/strict');
   await writeFile(launcher, '# modified after selection', { mode: 0o700 });
   await assert.rejects(workspace.prompt('Synthetic user prompt', { model: 'default', effort: 'default' }, handoff), /本机 Runtime 未完成/);
   assert.equal(charts.length, 1);
+});
+
+test('Codex policy denies packaged apps before considering the source handoff opt-in', async t => {
+  const { resolveCodexPolicy } = await import('../src/runtimes/codex-handoff.mjs');
+  const profile = await mkdtemp(join(tmpdir(), 'scenix-codex-policy-'));
+  t.after(() => rm(profile, { recursive: true, force: true }));
+  const launcher = join(profile, 'launcher');
+  const script = '#!/bin/sh\nexit 0\n';
+  await writeFile(launcher, script, { mode: 0o700 });
+  const pin = createHash('sha256').update(script).digest('hex');
+  const env = { SCENIX_CODEX_HANDOFF_ACCEPTANCE: '1', SCENIX_CODEX_HANDOFF_LAUNCHER: launcher,
+    SCENIX_CODEX_HANDOFF_LAUNCHER_SHA256: pin };
+  const source = { isPackaged: false, platform: 'linux', arch: 'arm64', env };
+  for (const platform of ['darwin', 'linux']) {
+    assert.deepEqual(await resolveCodexPolicy({ ...source, isPackaged: true, platform }), { codexAllowed: false });
+  }
+  assert.deepEqual(await resolveCodexPolicy(source), { codexAllowed: true, isolatedCodex: { executable: await realpath(launcher), sha256: pin } });
+  assert.deepEqual(await resolveCodexPolicy({ ...source, env: { ...env, SCENIX_CODEX_HANDOFF_LAUNCHER_SHA256: '0'.repeat(64) } }),
+    { codexAllowed: false });
+  for (const options of [{ env: {} }, { arch: 'x64' }, { platform: 'darwin' }]) {
+    assert.deepEqual(await resolveCodexPolicy({ ...source, ...options }), { codexAllowed: true });
+  }
+});
+
+test('a disabled Codex workspace rejects an existing binding before starting tools or a process', async t => {
+  const fake = await fakeCodex(t, `emit({type:'turn.completed'});`);
+  let requests = 0;
+  assert.throws(() => openCliWorkspace({ binding: { id: 'codex', executable: fake.path }, project: {},
+    codexAllowed: false, toolOptions: {}, onText() {}, getServer() { requests++; } }), /Codex.*不可用/);
+  assert.equal(requests, 0);
+  await assert.rejects(access(join(dirname(fake.path), 'run.json')), { code: 'ENOENT' });
 });
 
 const mcp = { url: 'http://127.0.0.1:1/mcp/x', token: 'secret-token', headers: { authorization: 'Bearer secret-token' } };

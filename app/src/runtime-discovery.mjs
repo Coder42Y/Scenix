@@ -47,14 +47,15 @@ function authStatus(id, { error, stdout, stderr }) {
   return 'unverified';
 }
 
-export async function discoverRuntimes({ directories, cwd = homedir() } = {}) {
+export async function discoverRuntimes({ directories, cwd = homedir(), codexAllowed = true } = {}) {
   const home = homedir();
   const paths = [...new Set((directories ?? [
     ...(process.env.PATH ?? '').split(delimiter), join(home, '.local/bin'),
     join(home, '.npm-global/bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin',
   ]).filter(isAbsolute))];
   const env = { ...process.env, PATH: paths.join(delimiter), NO_COLOR: '1' };
-  return Promise.all(candidates.map(async ({ id, label, command, auth }) => {
+  const enabled = candidates.filter(({ id }) => id !== 'codex' || codexAllowed);
+  return Promise.all(enabled.map(async ({ id, label, command, auth }) => {
     const executable = await locate(command, paths);
     if (!executable) return { id, label, status: 'missing' };
     // Do not execute binaries without a supported adapter, even for --version.
