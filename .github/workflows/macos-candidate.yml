@@ -31,6 +31,9 @@ jobs:
     timeout-minutes: 20
     env:
       CHECKED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      # Match the candidate packager's Python minor: the pinned DuckDB has a 3.11 ARM64 wheel.
+      UV_PYTHON: '3.11'
+      UV_NO_BUILD: '1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -52,6 +55,13 @@ jobs:
           printf 'Checked commit: `%s`\n\nChecked tree: `%s`\n' "$CHECKED_SHA" "$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_STEP_SUMMARY"
       - name: Test candidate gate without packaging
         run: node --test .github/scripts/candidate-gate.test.mjs
+      - name: Prepare and verify the Python aggregate runtime
+        working-directory: app
+        run: |
+          uv --version
+          uv python install "$UV_PYTHON"
+          uv run --no-project python -c 'import platform, sys; print(sys.version, platform.machine()); assert sys.version_info[:2] == (3, 11) and platform.machine() == "arm64"'
+          uv sync --script runtime/csv.py
       - name: Build renderer and run non-Electron tests
         working-directory: app
         env:
