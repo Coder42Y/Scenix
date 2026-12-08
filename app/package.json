@@ -14,9 +14,9 @@
   "dependencies": {
     "@a2ui/react": "0.16.1",
     "@a2ui/web_core": "0.16.1",
-    "@earendil-works/pi-ai": "1.6.0",
-    "@earendil-works/pi-coding-agent": "1.6.0",
-    "@modelcontextprotocol/sdk": "1.29.0",
+    "@earendil-works/pi-ai": "1.8.0",
+    "@earendil-works/pi-coding-agent": "1.8.0",
+    "@modelcontextprotocol/sdk": "1.32.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "typebox": "1.4.7",
@@ -28,8 +28,15 @@
   },
   "devDependencies": {
     "@electron/packager": "20.2.0",
-    "electron": "43.6.0",
+    "electron": "43.8.1",
     "esbuild": "0.28.2",
     "playwright-core": "1.59.1"
+  },
+  "overrides": {
+    "@modelcontextprotocol/sdk": {
+      "@hono/node-server": "2.1.6"
+    },
+    "cross-spawn@7": "7.1.2",
+    "minimatch@11": "11.0.10"
   }
 }
