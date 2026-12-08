@@ -75,6 +75,8 @@ function createWorkspace({ project, queue, getModel, publish, saveExport }) {
   let agent;
   let activeTurn;
   let activeEntry;
+  let a2uiRejected = false;
+  let dashboardShownThisTurn = false;
   let latestId;
   let savedArtifact;
   let busy = false;
@@ -133,6 +135,8 @@ function createWorkspace({ project, queue, getModel, publish, saveExport }) {
     }
     history.surfaces.push({ turnId: activeTurn, messages });
     publish({ type: 'surface', turnId: activeTurn, messages });
+    // Clear an earlier rejection only after a nonempty retry actually renders.
+    if (messages.length > 0) a2uiRejected = false;
   }
 
   function artifactFor(id) {
@@ -172,6 +176,7 @@ function createWorkspace({ project, queue, getModel, publish, saveExport }) {
       history.artifacts.push(artifact);
       latestId = artifact.id;
       publish({ type: 'artifact', artifact: artifactView(artifact, history.artifacts.length) });
+      dashboardShownThisTurn = true;
       return rows.length;
     } catch (error) {
       publish({ type: 'artifact-progress', turnId, status: 'error', error: error.message });
@@ -299,6 +304,7 @@ function createWorkspace({ project, queue, getModel, publish, saveExport }) {
             csv: agentCsv,
             render: renderModelOutput,
             dashboard: showDashboard,
+            onA2uiRejected: () => { a2uiRejected = true; },
             exportDashboard: project.folder ? exportDashboard : undefined,
             sampleEnabled: () => history.samples,
             onText: delta => {
@@ -312,6 +318,8 @@ function createWorkspace({ project, queue, getModel, publish, saveExport }) {
           await agent.prompt(prompt);
           const last = agent.messages.at(-1);
           if (last?.role === 'assistant' && last.stopReason === 'error') throw new Error(last.errorMessage);
+          // A normal stop does not mean the rejected render was recovered.
+          if (a2uiRejected && !dashboardShownThisTurn) throw new Error('未能生成图表，请重试。');
         }, () => phase('queued'));
         phase('complete');
       } catch (error) {
@@ -324,6 +332,8 @@ function createWorkspace({ project, queue, getModel, publish, saveExport }) {
       busy = false;
       activeTurn = undefined;
       activeEntry = undefined;
+      a2uiRejected = false;
+      dashboardShownThisTurn = false;
     }
   }
 
