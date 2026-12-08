@@ -115,7 +115,7 @@ test('mixed configuration keeps the CLI usable and repairs only the built-in acc
   await writeFile(credentialPath, unreadable);
 
   const wizard = await open();
-  assert.deepEqual(await wizard.status(), { ready: true, repair: false, credentialRecovery: true, choices: [claude] });
+  assert.deepEqual(await wizard.status(), { ready: true, repair: false, builtinRepair: true, credentialRecovery: true, choices: [claude] });
   const cli = wizard.binding('claude-code');
   assert.equal(cli.executable, '/fixture/claude');
   assert.equal(cli.diskAccess, 'deny');
@@ -153,6 +153,41 @@ test('mixed configuration keeps the CLI usable and repairs only the built-in acc
   assert.deepEqual(await reopened.status(), result);
   await assert.rejects(reopened.authenticate(auth), /无法开始认证/);
 });
+
+test('external-only setup with unreadable credentials does not leave a dead recovery entry', async t => {
+  const { open, credentialPath } = await setup(t);
+  const unreadable = Buffer.from('{"format":1,"data":"invalid-ciphertext"}');
+  await writeFile(credentialPath, unreadable);
+  const wizard = await open();
+  assert.equal((await wizard.status()).credentialRecovery, true);
+  const cli = { id: 'codex', model: 'default', effort: 'default' };
+  const ready = { ready: true, repair: false, choices: [cli] };
+  assert.deepEqual(await wizard.finish({ runtimes: [cli], diskAccess: 'ask' }), ready);
+  assert.deepEqual(await (await open()).status(), ready);
+  assert.deepEqual(await readFile(credentialPath), unreadable);
+});
+
+for (const expired of [false, true]) {
+  test(`mixed setup offers built-in repair when credentials are ${expired ? 'expired' : 'missing'}`, async t => {
+    const { open, path, credentials, directory } = await setup(t, {
+      restore: async () => !expired,
+    });
+    const cli = { id: 'claude-code', model: 'default', effort: 'high' };
+    const auth = { type: 'api_key', provider: 'openai', key: 'fixture-secret' };
+    const initial = await open();
+    await initial.authenticate(auth);
+    await initial.finish({ ...finish, diskAccess: 'deny', runtimes: [cli, ...finish.runtimes] });
+    if (!expired) await credentials.delete(JSON.parse(await readFile(path, 'utf8')).account.ref);
+    const wizard = await open();
+    assert.deepEqual(await wizard.status(), { ready: true, repair: false, builtinRepair: true, choices: [cli] });
+    const binding = wizard.binding('claude-code');
+    await wizard.authenticate(auth);
+    assert.deepEqual((await wizard.finish({ restoreBuiltin: finish.runtimes[0] })).choices, [cli, ...finish.runtimes]);
+    assert.equal(wizard.binding('claude-code'), binding);
+    assert.equal(wizard.binding('builtin').diskAccess, 'deny');
+    assert.ok(!(await readdir(directory)).some(name => name.includes('.unreadable-')));
+  });
+}
 
 test('an external-only configuration skips account setup and Codex uses its declared allow policy', async t => {
   const { open } = await setup(t);
