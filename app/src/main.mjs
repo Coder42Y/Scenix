@@ -15,7 +15,7 @@ import { createBuiltinOnboarding } from './builtin-onboarding.mjs';
 import { createCredentialStore } from './credential-store.mjs';
 import { startToolServer } from './mcp-server.mjs';
 import { openCliWorkspace } from './workspace-runtime.mjs';
-import { buildDashboardHandoff, locateHandoffLauncher } from './runtimes/codex-handoff.mjs';
+import { buildDashboardHandoff, canvasAnalysisKey, createHandoffSummaryStore, locateHandoffLauncher, turnFactSchema } from './runtimes/codex-handoff.mjs';
 import { readLocalJson, writeLocalJson } from './local-json.mjs';
 import { canvasLayout, createCanvasStore, dashboardQuery, dashboardSnapshot } from './canvas-store.mjs';
 import { basicComponents, chartApi, coverageNote, dashboardId, dashboardTree, filterApi, makeCatalog, version } from './catalog.mjs';
@@ -41,11 +41,11 @@ const requestSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('permission-decision'), id: z.string(), choice: z.enum(['once', 'always', 'deny']) }),
 ]);
 
-const referenceSchema = z.object({ name: z.string(), rowCount: z.number().int().nonnegative(), path: z.string() });
+const referenceSchema = dashboardSnapshot.shape.source;
 const historySchema = z.object({
   samples: z.boolean(),
   source: referenceSchema.optional(),
-  turns: z.array(z.object({ id: z.string(), question: z.string(), answer: z.string() })),
+  turns: z.array(z.object({ id: z.string(), question: z.string(), answer: z.string(), fact: turnFactSchema.optional().catch(undefined) })),
   surfaces: z.array(z.object({ turnId: z.string(), messages: A2uiMessageListSchema })),
   artifacts: z.array(z.object({ id: z.string(), turnId: z.string(), snapshot: dashboardSnapshot })).default([]),
 });
@@ -82,6 +82,8 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
   let processor = new MessageProcessor([catalog]);
   const agents = new Map();
   let selection;
+  let queuedSelection;
+  let needsExplicitPrompt = false;
   let pendingCodexHandoff = false;
   let activeTurn;
   let activeEntry;
@@ -91,6 +93,7 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
   let savedArtifact;
   let busy = false;
   const historyPath = join(home, `workspace-${project.id}.json`);
+  const summaryStore = createHandoffSummaryStore(join(home, `handoff-${project.id}.json`));
   const sessionDir = join(home, 'sessions');
   const sessionPath = join(sessionDir, `${project.id}.jsonl`);
   let history;
@@ -227,13 +230,35 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
     }
   }
 
-  async function exportDashboard() {
+  async function exportDashboard(signal) {
     const { dataModel } = artifactFor(latestId).snapshot;
     const filename = `scenix-dashboard-${randomUUID().slice(0, 8)}.csv`;
-    await permissions.request(`将仪表盘的聚合结果导出到 ${project.label}/${filename}。`);
+    await permissions.request(`将仪表盘的聚合结果导出到 ${project.label}/${filename}。`, { signal });
     if (await realpath(project.folder) !== project.folder) throw new Error('项目文件夹已经变更。');
+    signal?.throwIfAborted();
     await writeFile(join(project.folder, filename), rowsCsv(dataModel), { flag: 'wx' });
     return filename;
+  }
+
+  function verifiedHandoff() {
+    const source = csv.source();
+    const snapshot = latestId && artifactFor(latestId).snapshot;
+    // Compare the current import's revision, not just a persisted path.
+    if (!source?.stamp || history.source !== source || snapshot?.source.stamp !== source.stamp) return { version: 1 };
+    return buildDashboardHandoff({ query: snapshot.query, columns: csv.describe().columns, stamp: source.stamp });
+  }
+
+  const runtimeState = () => ({ selection, queuedSelection });
+  const publishRuntime = () => publish({ type: 'runtime-selection', ...runtimeState() });
+  const sameSelection = (left, right) => left?.id === right.id && left.model === right.model && left.effort === right.effort;
+
+  function applySelection(next) {
+    if (selection?.id !== next.id) {
+      needsExplicitPrompt = true;
+      pendingCodexHandoff = Boolean(isolatedCodex && next.id === 'codex' &&
+        (selection?.id === 'builtin' || selection?.id === 'fixture'));
+    }
+    selection = next;
   }
 
   async function request(input) {
@@ -244,35 +269,35 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
     const choices = runtimeChoices();
     selection ??= choices[0];
     if (value.kind === 'runtime-options') {
-      return { selection, choices: await Promise.all(choices.map(async item => {
+      const options = await Promise.all(choices.map(async item => {
         const binding = getBinding(item.id);
         const models = item.id === 'builtin'
           ? await builtin.models(binding.provider, await binding.store.read(binding.provider))
           : binding?.engines ?? [];
         return { ...item, models };
-      })) };
+      }));
+      return { ...runtimeState(), choices: options };
     }
     if (value.kind === 'runtime-choice') {
-      if (busy) throw new Error('请等待当前操作完成。');
       if (!choices.some(item => item.id === value.id)) throw new Error('请选择已配置的 Runtime。');
       const binding = getBinding(value.id);
       const models = value.id === 'builtin'
         ? await builtin.models(binding.provider, await binding.store.read(binding.provider))
         : binding?.engines ?? [];
       if (!models.some(model => model.id === value.model && model.levels.includes(value.effort))) throw new Error('请选择可用的模型和思考强度。');
-      if (busy) throw new Error('请等待当前操作完成。');
-      if (selection?.id !== value.id) {
-        pendingCodexHandoff = Boolean(isolatedCodex && value.id === 'codex' && selection?.id === 'builtin');
-      }
-      selection = { id: value.id, model: value.model, effort: value.effort };
-      return selection;
+      if (!runtimeChoices().some(item => item.id === value.id)) throw new Error('请选择已配置的 Runtime。');
+      const next = { id: value.id, model: value.model, effort: value.effort };
+      if (busy) queuedSelection = sameSelection(selection, next) ? undefined : next;
+      else applySelection(next);
+      publishRuntime();
+      return;
     }
     await (loading ??= ready());
     if (value.kind === 'restore') {
       return {
         samples: history.samples,
         source: history.source && sourceDetails(history.source),
-        turns: history.turns,
+        turns: history.turns.map(({ id, question, answer }) => ({ id, question, answer })),
         surfaces: history.surfaces,
         artifacts: history.artifacts.map((artifact, index) => artifactView(artifact, index + 1)),
       };
@@ -313,19 +338,19 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
         return await saveExport(rowsCsv(dataModel));
       }
       if (value.kind === 'filter') return await setFilter(value);
-      if (value.kind === 'action' && !processor.model.surfacesMap.has(value.action.surfaceId)) {
-        throw new Error('这个面板已关闭。');
+      if (value.kind === 'action') {
+        if (needsExplicitPrompt) throw new Error('切换 Runtime 后请先从输入框继续。');
+        if (!processor.model.surfacesMap.has(value.action.surfaceId)) throw new Error('这个面板已关闭。');
       }
-      if (value.kind === 'action' && pendingCodexHandoff) throw new Error('切换 Runtime 后请先从输入框继续。');
       let handoff;
       if (pendingCodexHandoff && history.turns.length) {
-        // Only forward a query proven to describe the current in-memory import.
-        // A restored/replaced source must not be identified by path alone.
         const snapshot = latestId && artifactFor(latestId).snapshot;
-        const source = csv.source();
-        handoff = snapshot && source && snapshot.source === source && history.source === source
-          ? buildDashboardHandoff({ query: snapshot.query, columns: csv.describe().columns })
-          : { version: 1 };
+        if (!csv.source() && snapshot?.source.stamp && snapshot.source.stamp === history.source?.stamp) {
+          await ensureCsv().catch(() => {});
+        }
+        const { canvas: query } = verifiedHandoff();
+        handoff = query ? buildDashboardHandoff({ query, columns: csv.describe().columns, stamp: csv.source().stamp,
+          saved: await summaryStore.load(), turns: history.turns }) : { version: 1 };
       }
 
       const phase = phase => publish({ type: 'phase', phase });
@@ -348,7 +373,7 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
             activeEntry.answer += delta;
             publish({ type: 'text', turnId: activeTurn, delta });
           };
-          const requestRead = summary => permissions.request(summary, { onceOnly: true });
+          const requestRead = (summary, signal) => permissions.request(summary, { onceOnly: true, signal });
           let agent = agents.get(chosen.id);
           if (chosen.id === 'fixture' || chosen.id === 'builtin') {
             const binding = chosen.id === 'fixture' ? await configured() : await builtin.bind({ ...configured, ...chosen });
@@ -375,16 +400,25 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
           const prompt = value.kind === 'prompt'
             ? value.text
             : `用户执行了界面操作 ${JSON.stringify(value.action)}。结合当前对话理解这个操作，必要时更新原 surface。`;
+          let summary;
           if (chosen.id === 'builtin' || chosen.id === 'fixture') {
             await agent.prompt(prompt);
             const last = agent.messages.at(-1);
             if (last?.role === 'assistant' && last.stopReason === 'error') throw new Error('模型未完成请求。请检查模型配置、登录和网络后重试。');
           } else {
-            await agent.prompt(prompt, chosen, handoff);
+            summary = await agent.prompt(prompt, chosen, handoff);
           }
           // A normal stop does not mean the rejected render was recovered.
           if (a2uiRejected && !dashboardShownThisTurn) throw new Error('未能生成图表，请重试。');
+          if (isolatedCodex && (dashboardShownThisTurn || summary)) {
+            const analysisKey = canvasAnalysisKey(csv.source()?.stamp, verifiedHandoff().canvas);
+            if (dashboardShownThisTurn && analysisKey) activeEntry.fact = { completed: 'updated-canvas', analysisKey };
+            if (summary) {
+              await summaryStore.save(summary, analysisKey).catch(() => { throw new Error('未能保存本地交接摘要，请重试。'); });
+            }
+          }
         }, () => phase('queued'));
+        needsExplicitPrompt = false;
         pendingCodexHandoff = false;
         phase('complete');
       } catch (error) {
@@ -399,6 +433,14 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
       activeEntry = undefined;
       a2uiRejected = false;
       dashboardShownThisTurn = false;
+      // Approval is part of the old operation. Only its settled IPC request can
+      // apply the target, and applying it must not run a prompt or any tool.
+      if (queuedSelection) {
+        const next = queuedSelection;
+        queuedSelection = undefined;
+        if (runtimeChoices().some(item => item.id === next.id)) applySelection(next);
+        publishRuntime();
+      }
     }
   }
 
@@ -441,7 +483,7 @@ app.whenReady().then(async () => {
   let fixtureBinding;
   let server;
   const getServer = () => server ??= startToolServer();
-  const fixture = unattended && process.env.SCENIX_PROVIDER === 'fixture' && process.env.SCENIX_MODEL === 'fixture' && !process.env.SCENIX_FIXTURE_CLI_DIR;
+  const fixtureRequested = unattended && process.env.SCENIX_PROVIDER === 'fixture' && process.env.SCENIX_MODEL === 'fixture';
   const page = new URL('../index.html', import.meta.url);
   const builtin = createBuiltinOnboarding({ agentDir: profile, openBrowser: url => {
     if (unattended) return Promise.reject(new Error('Fixture mode cannot open a browser.'));
@@ -466,8 +508,14 @@ app.whenReady().then(async () => {
   const isolatedCodex = handoffAcceptance ? await locateHandoffLauncher(process.env.SCENIX_CODEX_HANDOFF_LAUNCHER,
     process.env.SCENIX_CODEX_HANDOFF_LAUNCHER_SHA256) : undefined;
   const codexAllowed = !handoffAcceptance || Boolean(isolatedCodex);
-  const runtimeChoices = () => fixture ? [{ id: 'fixture', model: process.env.SCENIX_MODEL, effort: 'off' }] :
-    onboarding.choices().filter(item => item.id !== 'codex' || codexAllowed);
+  // In unattended tests only, pair the existing loopback Pi fixture with a
+  // separately pinned Codex launcher. Real onboarding and launcher checks stay in force.
+  const fixtureHandoff = Boolean(fixtureRequested && isolatedCodex && process.env.SCENIX_FIXTURE_CLI_DIR);
+  const fixture = fixtureRequested && (!process.env.SCENIX_FIXTURE_CLI_DIR || fixtureHandoff);
+  const runtimeChoices = () => fixture ? [
+    { id: 'fixture', model: 'fixture', effort: 'off' },
+    ...(fixtureHandoff ? onboarding.choices().filter(item => item.id === 'codex') : []),
+  ] : onboarding.choices().filter(item => item.id !== 'codex' || codexAllowed);
   const getBinding = id => {
     if (id === 'codex' && !codexAllowed) return undefined;
     return id === 'fixture' && fixture ? () => fixtureBinding ??= loadFixtureBinding() : onboarding.binding(id);

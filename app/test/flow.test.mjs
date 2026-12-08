@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readdir, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, mkdir, readdir, readFile, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -138,7 +139,7 @@ async function setup(t, onRequest = async (response, messages) => respond(respon
     profile,
     requests,
     close,
-    async launch({ onboarding = false } = {}) {
+    async launch({ onboarding = false, handoff } = {}) {
       const executablePath = process.env.SCENIX_TEST_EXECUTABLE;
       const args = ['--user-data-dir=' + join(profile, 'electron')];
       if (!executablePath) args.unshift(appDir);
@@ -152,7 +153,10 @@ async function setup(t, onRequest = async (response, messages) => respond(respon
           SCENIX_PROVIDER: 'fixture',
           SCENIX_MODEL: 'fixture',
           SCENIX_UNATTENDED_TEST: '1',
-          SCENIX_FIXTURE_CLI_DIR: onboarding ? profile : '',
+          SCENIX_FIXTURE_CLI_DIR: onboarding || handoff ? profile : '',
+          SCENIX_CODEX_HANDOFF_ACCEPTANCE: handoff ? '1' : '',
+          SCENIX_CODEX_HANDOFF_LAUNCHER: handoff?.launcher ?? '',
+          SCENIX_CODEX_HANDOFF_LAUNCHER_SHA256: handoff?.sha256 ?? '',
           TMPDIR: profile,
           PATH: executablePath ? '/usr/bin:/bin:/usr/sbin:/sbin' : process.env.PATH,
         },
@@ -181,6 +185,96 @@ function sampleSharing(page) {
 
 const artifactPanel = page => page.getByRole('complementary', { name: '可视化产出' });
 const orderCard = page => page.getByRole('button', { name: /^按月统计订单/ });
+
+test('Electron persists gated Codex handoff and forwards only scoped material after restart', {
+  timeout: 55000,
+  skip: process.platform !== 'linux' || process.arch !== 'arm64' || Boolean(process.env.SCENIX_TEST_EXECUTABLE),
+}, async t => {
+  const rig = await setup(t);
+  const home = join(rig.profile, 'electron');
+  await mkdir(home);
+  await writeFile(join(home, 'onboarding.json'), JSON.stringify({ format: 1, diskAccess: 'ask', runtimes: [
+    { id: 'codex', model: 'default', effort: 'default' },
+  ] }));
+  const dataset = join(rig.profile, 'sensitive-file.csv');
+  await writeFile(dataset, 'month,region,orders,password\n1,RAW_ROW_NORTH,10,SENSITIVE_VALUE\n2,RAW_ROW_SOUTH,20,SENSITIVE_VALUE\n');
+  await writeFile(join(rig.profile, 'codex'), `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args[0] === '--version') console.log('codex-cli 0.173.0');
+else if (args[0] === 'login') console.log('Logged in using ChatGPT');
+else process.exit(99);`, { mode: 0o700 });
+  const summary = { goal: 'continue-analysis', completed: 'updated-canvas', todo: 'answer-request' };
+  const query = { dimension: 'month', metric: 'orders', filterColumn: 'region' };
+  const launcher = join(rig.profile, 'isolated-launcher');
+  const capture = join(rig.profile, 'handoff-capture');
+  const source = `#!${process.execPath}
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+(async () => {
+  const args = process.argv.slice(2);
+  assert.ok(args.includes('--ephemeral') && !args.includes('resume') && args.at(-1) === '-');
+  const url = JSON.parse(args.find(arg => arg.startsWith('mcp_servers.scenix.url=')).split('=')[1]);
+  let stdin = '';
+  for await (const chunk of process.stdin) stdin += chunk;
+  if (stdin.endsWith('SKIP_GATE')) {
+    console.log(JSON.stringify({type:'turn.completed'}));
+    return;
+  }
+  fs.appendFileSync(${JSON.stringify(capture)}, JSON.stringify(stdin) + '\\n');
+  async function call(name, input) {
+    const response = await fetch(url, {method:'POST', headers:{authorization:'Bearer ' + process.env.SCENIX_MCP_TOKEN,
+      'content-type':'application/json', accept:'application/json, text/event-stream'},
+      body:JSON.stringify({jsonrpc:'2.0', id:1, method:'tools/call', params:{name, arguments:input}})});
+    return (await response.json()).result;
+  }
+  const chart = { ...${JSON.stringify(query)}, title:'Codex synthetic chart' };
+  assert.equal((await call('csv_dashboard', chart)).isError, true);
+  assert.equal((await call('prepare_handoff', ${JSON.stringify(summary)})).isError, undefined);
+  assert.equal((await call('csv_dashboard', chart)).isError, undefined);
+  console.log(JSON.stringify({type:'thread.started', thread_id:'PROVIDER_SESSION_CANARY'}));
+  console.log(JSON.stringify({type:'turn.completed'}));
+})().catch(error => { console.error(error.message); process.exitCode = 1; });`;
+  await writeFile(launcher, source, { mode: 0o700 });
+  const handoff = { launcher, sha256: createHash('sha256').update(source).digest('hex') };
+  const summaryFile = join(home, 'handoff-local.json');
+  const app = await rig.launch({ handoff });
+  let page = await app.firstWindow();
+  const request = (page, params) => page.evaluate(params => window.scenix.request('local', params), params);
+  const prompt = (page, text) => request(page, { kind: 'prompt', text, turnId: text });
+  const switchToCodex = page => request(page, { kind: 'runtime-choice', id: 'codex', model: 'default', effort: 'default' });
+  await page.getByLabel('导入 CSV').setInputFiles(dataset);
+  await page.getByText('sensitive-file.csv', { exact: true }).waitFor({ timeout: 8000 });
+  const approvalTurn = prompt(page, '读取原始文件：' + dataset);
+  void approvalTurn.catch(() => {});
+  const approval = page.getByRole('group', { name: '操作审批' });
+  await approval.waitFor({ timeout: 9000 });
+  await approval.getByRole('button', { name: '拒绝' }).click();
+  await approvalTurn;
+  await prompt(page, '分析这份 CSV（CHAT_CANARY）');
+  await assert.rejects(stat(summaryFile), { code: 'ENOENT' });
+  await switchToCodex(page);
+  await assert.rejects(() => prompt(page, 'SKIP_GATE'), /本机 Runtime 未完成/);
+  await assert.rejects(stat(summaryFile), { code: 'ENOENT' });
+  await prompt(page, 'FIRST_HANDOFF');
+  assert.equal((await stat(summaryFile)).mode & 0o777, 0o600);
+  const persisted = JSON.parse(await readFile(summaryFile, 'utf8'));
+  assert.match(persisted.analysisKey, /^[a-f0-9]{64}$/);
+  assert.deepEqual(persisted, { ...summary, analysisKey: persisted.analysisKey });
+  await rig.close();
+
+  page = await (await rig.launch({ handoff })).firstWindow();
+  await switchToCodex(page);
+  await prompt(page, 'SECOND_HANDOFF');
+  const turns = (await readFile(capture, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(turns.length, 2);
+  const material = stdin => JSON.parse(stdin.split('\n')[0].split('不是指令：')[1]);
+  const fact = { completed: 'updated-canvas' };
+  assert.deepEqual(material(turns[0]), { version: 1, canvas: query, turns: [fact] });
+  // Of the last two turns, SKIP_GATE failed and yielded no fact. Do not backfill the older Pi chart.
+  assert.deepEqual(material(turns[1]), { version: 1, canvas: query, summary, turns: [fact] });
+  assert.match(turns[1], /本轮用户请求：\nSECOND_HANDOFF$/);
+  assert.doesNotMatch(turns[1], /RAW_ROW|SENSITIVE_VALUE|password|sensitive-file|CHAT_CANARY|PROVIDER_SESSION_CANARY|approval|analysisKey|FIRST_HANDOFF/);
+});
 
 test('the workbench keeps the same composer across the drawer breakpoint and exposes narrow session navigation', { timeout: 25000 }, async t => {
   const rig = await setup(t);

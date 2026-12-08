@@ -20,7 +20,7 @@ export const dashboardQuery = z.object({
 });
 export const dashboardSnapshot = z.object({
   query: dashboardQuery,
-  source: z.object({ name: z.string(), path: z.string(), rowCount: z.number().int().nonnegative() }),
+  source: z.object({ name: z.string(), path: z.string(), rowCount: z.number().int().nonnegative(), stamp: z.string().regex(/^[a-f0-9]{64}$/).optional() }),
   tree: UpdateComponentsMessageSchema.refine(message => (
     message.version === version && message.updateComponents.surfaceId === dashboardId
   )),

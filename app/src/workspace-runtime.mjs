@@ -10,9 +10,7 @@ import { textReadTool } from './read-policy.mjs';
 export function openCliWorkspace({ binding, project, profile, getServer, toolOptions, requestRead, onText, isolatedCodex }) {
   const { id, diskAccess, executable, envPath } = binding;
   const runtime = (id === 'claude-code' ? claudeRuntime : codexRuntime)({ executable: isolatedCodex?.executable ?? executable });
-  const tools = createTools(toolOptions);
   const mediated = id === 'claude-code' && diskAccess === 'ask';
-  if (mediated) tools.tools.push(textReadTool({ cwd: project.folder ?? profile, policy: 'ask', ask: requestRead }));
   let resumeSessionId;
   let active;
   let closed = false;
@@ -20,13 +18,25 @@ export function openCliWorkspace({ binding, project, profile, getServer, toolOpt
     async prompt(prompt, selection, handoff) {
       let temp;
       let mcp;
+      const lifetime = new AbortController();
+      const { signal } = lifetime;
+      const work = new Set();
+      const scopedTools = { ...toolOptions, exportDashboard: toolOptions.exportDashboard && (() => toolOptions.exportDashboard(signal)) };
+      const tools = createTools(scopedTools);
+      if (mediated) tools.tools.push(textReadTool({ cwd: project.folder ?? profile, policy: 'ask', ask: summary => requestRead(summary, signal) }));
       let handoffTurn;
       let acceptsTools = false;
       try {
         if (handoff && !isolatedCodex) throw new Error('交接需要已验证的隔离 Runtime。');
-        if (isolatedCodex) handoffTurn = prepareCodexTurn({ handoff, toolOptions, current: () => !closed && acceptsTools });
+        if (isolatedCodex) handoffTurn = prepareCodexTurn({ handoff, toolOptions: scopedTools, current: () => !closed && acceptsTools });
+        const toolset = handoffTurn?.toolset ?? tools;
         temp = await mkdtemp(join(profile, 'cli-turn-'));
-        mcp = (await getServer()).addSession(handoffTurn?.toolset ?? tools);
+        mcp = (await getServer()).addSession({ ...toolset, tools: toolset.tools.map(tool => ({ ...tool, async execute(args) {
+          if (closed || !acceptsTools) throw new Error('这条请求已结束。');
+          const task = Promise.resolve().then(() => { signal.throwIfAborted(); return tool.execute(args); });
+          work.add(task);
+          try { return await task; } finally { work.delete(task); }
+        } })) });
         let mcpConfigPath;
         if (id === 'claude-code') {
           mcpConfigPath = join(temp, 'mcp.json');
@@ -53,9 +63,10 @@ export function openCliWorkspace({ binding, project, profile, getServer, toolOpt
           onText: text => { if (!closed) { streamed = true; onText(text); } },
         });
         const output = await active.result;
-        handoffTurn?.finish();
+        const summary = handoffTurn?.finish();
         if (!handoffTurn) resumeSessionId = output.sessionId;
         if (!closed && !streamed && output.text) onText(output.text);
+        if (!closed) return summary;
       } catch {
         // CLI stdout/stderr can include auth or MCP details; never send raw failures to the UI.
         throw new Error('本机 Runtime 未完成请求。请检查登录、网络或工具权限后重试。');
@@ -63,7 +74,11 @@ export function openCliWorkspace({ binding, project, profile, getServer, toolOpt
         acceptsTools = false;
         active = undefined;
         mcp?.close();
-        await handoffTurn?.drain();
+        // Tool HTTP requests can outlive the subprocess. Abort invalidates
+        // undecided approvals, but a policy write already accepted by the user
+        // settles through the waiting tool before this turn can end.
+        lifetime.abort(new Error('所属请求已结束。'));
+        await Promise.allSettled(work);
         (handoffTurn?.toolset ?? tools).endTurn();
         if (temp) await rm(temp, { recursive: true, force: true }).catch(() => {});
       }

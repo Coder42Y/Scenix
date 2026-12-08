@@ -21,6 +21,8 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
   const [draft, setDraft] = useState('');
   const [restored, setRestored] = useState(false);
   const [runtimeOptions, setRuntimeOptions] = useState(null);
+  const [runtimeChanging, setRuntimeChanging] = useState(false);
+  const runtimeChangeLock = useRef(false);
   const recoverBuiltin = useContext(BuiltinRecovery);
   const builtinNeedsRecovery = Boolean(recoverBuiltin);
   const [turns, setTurns] = useState([]);
@@ -83,7 +85,7 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
   function submit(event) {
     event.preventDefault();
     const text = draft.trim();
-    if (!restored || !text || lock.current) return;
+    if (!restored || !text || lock.current || runtimeChangeLock.current) return;
     setDraft('');
     void send({ kind: 'prompt', text }, text);
   }
@@ -136,6 +138,9 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
     switch (event.type) {
       case 'approval': setApproval(event.approval); break;
       case 'trust': setTrusted(event.enabled); break;
+      case 'runtime-selection':
+        setRuntimeOptions(previous => ({ ...previous, selection: event.selection, queuedSelection: event.queuedSelection }));
+        break;
       case 'text': setTurns(items => items.map(turn => (
         turn.id === event.turnId ? { ...turn, answer: turn.answer + event.delta } : turn
       ))); break;
@@ -169,12 +174,19 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
     return () => { mounted = false; };
   }, [workspaceId, builtinNeedsRecovery]);
 
-  function updateRuntime(next) {
-    if (!next || lock.current) return;
-    void execute('正在切换模型', async () => {
-      const selection = await window.scenix.request(workspaceId, { kind: 'runtime-choice', id: next.id, model: next.model, effort: next.effort });
-      setRuntimeOptions(previous => ({ ...previous, selection }));
-    });
+  async function updateRuntime(next) {
+    if (!next || runtimeChangeLock.current) return;
+    runtimeChangeLock.current = true;
+    setRuntimeChanging(true);
+    setError('');
+    try {
+      await window.scenix.request(workspaceId, { kind: 'runtime-choice', id: next.id, model: next.model, effort: next.effort });
+    } catch (failure) {
+      setError(cleanError(failure));
+    } finally {
+      runtimeChangeLock.current = false;
+      setRuntimeChanging(false);
+    }
   }
 
   const lastTurn = turns.at(-1)?.id;
@@ -315,7 +327,7 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
       <h1 title={title}>{title}</h1>
       {approval && <span className="approval-indicator">待审批</span>}
       <div className="toolbar-actions">
-        <RuntimeControl options={runtimeOptions} busy={Boolean(busy)} onChange={updateRuntime} onRecoverBuiltin={recoverBuiltin} />
+        <RuntimeControl options={runtimeOptions} changing={runtimeChanging} onChange={updateRuntime} onRecoverBuiltin={recoverBuiltin} />
       </div>
     </header>
     <div className={`workspace-body${sessionsOpen && !floatingSessions ? ' with-sessions' : ''}`} ref={body}>
@@ -361,7 +373,7 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
             </div>
           </div>
           <Composer draft={draft} setDraft={setDraft} prompt={dataset ? '按类别汇总这份数据，找出异常变化' : '看看这份数据里有哪些值得关注的变化'}
-            ready={restored} busy={Boolean(busy)} submit={submit}>
+            ready={restored} busy={Boolean(busy) || runtimeChanging} submit={submit}>
             <div className="composer-tools">
               {!empty && <DataPicker label="导入 CSV" accept={dataFiles} disabled={!canImport} onPick={importCsv}>导入 CSV / Excel</DataPicker>}
               {dataset && <span className="source"><strong>{dataset.name}</strong><span>{dataset.rowCount.toLocaleString()} 行 · 本地数据</span></span>}

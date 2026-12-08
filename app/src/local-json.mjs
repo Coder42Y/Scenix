@@ -11,9 +11,13 @@ export async function readLocalJson(path, schema, defaultValue) {
 }
 
 export async function writeLocalJson(path, document) {
+  return writeLocalText(path, JSON.stringify(document));
+}
+
+export async function writeLocalText(path, contents) {
   const staging = path + '.' + randomUUID() + '.tmp';
   try {
-    await writeFile(staging, JSON.stringify(document), { mode: 0o600, flag: 'wx' });
+    await writeFile(staging, contents, { mode: 0o600, flag: 'wx' });
     await rename(staging, path);
   } catch (failure) {
     await rm(staging, { force: true });
