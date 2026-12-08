@@ -95,14 +95,14 @@
   - 输入任意字符（或开启输入法拼字）时立即隐藏；将已输入内容全部删空时立即恢复显示。
   - 空态聚焦下按 `Tab` 或 `ArrowRight` 自动填入推荐词并将光标置于末尾，随后隐藏提示；已有文本时 `ArrowRight` 保持正常光标移动，`Tab` 保持默认焦点切换。
 - **审批卡与 Runtime 面板**：
-  - Runtime 面板从顶栏 `RuntimeChip` 打开；本版仅只读显示已接通的内置 Pi 及实际配置，设计稿中的其他 Runtime 是状态示意。
+  - Runtime 面板从顶栏 `RuntimeChip` 打开，显示首次配置中已接通的 Runtime；模型和思考强度的改动只影响当前会话。未接通的选项保持不可用。
   - 读盘审批卡内联在对话流中：「允许一次」独占一行，「始终允许所有操作」和「拒绝」并排；审批结果是 `once | always | deny`，对应 `renderer.jsx` 的 `decide(choice)`。
 
 ## 与代码对齐的契约
 - 审批结果是 `once | always | deny`，对应 `renderer.jsx` 的 `decide(choice)`；`always` 的按钮文案是「始终允许所有操作」。
 - 图表是 A2UI v0.9 组件目录里的 Vega-Lite v6 规格（`app/src/catalog.mjs`），配色取 `--c1` 到 `--c6`；背景透明，坐标轴、网格和文字随工作台主题变化。图表或筛选失败在 `ArtifactPanel` 内就地提示。
 - KPI 的对比值颜色看业务好坏（`good / bad / neutral`），不看数字升降：退款率 +0.6pt 是 bad。
-- Pi 只读入口展示的是本机配置，不是模型服务健康探测。内置 provider 缺少所需的登录或 API key 时显示「Pi 未连接」；不要求本地无密钥 provider 登录订阅。
+- Runtime 面板展示的是当前会话配置，不是模型服务健康探测。内置授权失效时，仍可使用已配置的本机 CLI，或从顶栏恢复内置账号；无可用 Runtime 时回到首启修复。
 
 ## 组件底座
 手写 CSS 加 CSS 变量，沿用项目现状，不引入 Radix、Semi 一类组件库。交互形态参照 shadcn-ui 的对应组件，视觉全部由上面的 token 决定。

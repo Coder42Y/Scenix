@@ -9,6 +9,7 @@ import {
   SettingsManager,
 } from '@earendil-works/pi-coding-agent';
 import { createTools } from './tools.mjs';
+import { textReadTool } from './read-policy.mjs';
 
 export const instructions = `你是 Scenix 的分析助手。用用户的语言回答。
 用户要求分析已导入的 CSV 时，先用 csv_describe 确认列名和类型，再用 csv_dashboard 创建可筛选图表。按问题选择分组维度、数值列及合适的筛选列。省略 metric 表示计数；默认求和，用户问平均时把 aggregation 设为 avg。数值列如果工具提示无法计算，如实告诉用户，不要换成别的列或计数。csv_describe 的 cleaned 列表示已自动把带货币符号或千分位的文本转成了数值。用户没有提到筛选时不要设置 filterColumn；筛选列必须是取值较少的分类列，且不能和分组列相同。分组列优先选带可读标签的列，比如 yes/no 而不是 0/1。问题涉及最高、最多、排行时，把 sort 设为 value，需要时用 limit 控制显示个数。按日、周、月、季度或年汇总时，dimension 选日期列并设置 granularity；只有 DATE 或 TIMESTAMP 类型的列可以这样用，其他列不要设置。
@@ -18,41 +19,29 @@ function textResult(text) {
   return { content: [{ type: 'text', text }], details: {} };
 }
 
-export const piThinkingLevel = 'off';
-
-export async function loadModelBinding() {
-  const explicitProvider = process.env.SCENIX_PROVIDER;
-  const explicitModel = process.env.SCENIX_MODEL;
-  if (Boolean(explicitProvider) !== Boolean(explicitModel)) {
-    throw new Error('SCENIX_PROVIDER 和 SCENIX_MODEL 需要同时设置。');
+export async function loadFixtureBinding() {
+  if (process.env.SCENIX_UNATTENDED_TEST !== '1' || process.env.SCENIX_PROVIDER !== 'fixture' ||
+      process.env.SCENIX_MODEL !== 'fixture' || !process.env.PI_CODING_AGENT_DIR) {
+    throw new Error('模型替身只能用于隔离的测试配置。');
   }
-
   const agentDir = getAgentDir();
   const modelRuntime = await ModelRuntime.create({
     authPath: join(agentDir, 'auth.json'),
     modelsPath: join(agentDir, 'models.json'),
   });
-  const provider = explicitProvider ?? 'openai-codex';
-  const modelId = explicitModel ?? 'gpt-6.2-sol';
-  const auth = modelRuntime.getProvider(provider)?.auth;
-  const requiresOAuth = !explicitProvider || (auth?.oauth && !auth.apiKey);
-  const disconnected = requiresOAuth ? !modelRuntime.isUsingOAuth(provider)
-    : auth?.apiKey && !modelRuntime.hasConfiguredAuth(provider);
-  if (disconnected) {
-    throw Object.assign(new Error('Pi 未连接。先在 Pi 中登录订阅服务或配置 API key。'), { code: 'PI_NOT_CONFIGURED' });
-  }
-  const model = modelRuntime.getModel(provider, modelId);
-  if (!model) throw new Error(`Pi 找不到模型 ${provider}/${modelId}。`);
-  return { agentDir, modelRuntime, model };
+  const model = modelRuntime.getModel('fixture', 'fixture');
+  if (!model || new URL(model.baseUrl).hostname !== '127.0.0.1') throw new Error('找不到回环模型替身。');
+  return { agentDir, modelRuntime, model, diskAccess: 'ask' };
 }
 
 export async function openAgent({
   cwd, binding, sessionPath, csv, render, dashboard, exportDashboard, sampleEnabled, onText, onPayload, onResponse,
-  onA2uiRejected,
+  requestRead, onA2uiRejected,
 }) {
-  const { agentDir, modelRuntime, model } = binding;
+  const { agentDir, modelRuntime, model, thinkingLevel = 'off', diskAccess } = binding;
   const currentSamples = new Map();
   const toolset = createTools({ csv, render, dashboard, exportDashboard, sampleEnabled });
+  if (diskAccess === 'ask' || diskAccess === 'allow') toolset.tools.push(textReadTool({ cwd, policy: diskAccess, ask: requestRead }));
   const settingsManager = SettingsManager.inMemory({ retry: { enabled: false } });
   const resourceLoader = new DefaultResourceLoader({
     cwd,
@@ -78,7 +67,10 @@ export async function openAgent({
         toolset.endTurn();
       });
       pi.on('before_provider_request', event => {
-        onPayload?.(event.payload);
+        if (!onPayload) return;
+        const redacted = JSON.stringify(event.payload, (key, value) =>
+          /^(?:authorization|headers|(?:api|x-api)[_-]?key|(?:access|refresh|bearer)[_-]?token|password)$/i.test(key) ? '[已隐藏]' : value, 2);
+        onPayload(redacted ?? '');
       });
       pi.on('after_provider_response', event => {
         onResponse?.(event.status);
@@ -115,16 +107,19 @@ export async function openAgent({
     resourceLoader,
     settingsManager,
     sessionManager: SessionManager.open(sessionPath, undefined, cwd),
-    thinkingLevel: piThinkingLevel,
+    thinkingLevel,
     tools,
   });
   session.subscribe(event => {
+    if (event.type === 'message_end' && event.message.role === 'assistant' && event.message.stopReason === 'error') {
+      event.message.errorMessage = '模型未完成请求。请检查模型配置、登录和网络后重试。';
+    }
     if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
       onText(event.assistantMessageEvent.delta);
     }
     // Pi also emits this result when argument validation rejects a call before execute().
     if (event.type === 'tool_execution_end' && event.toolName === 'a2ui_render' && event.isError) {
-      onA2uiRejected();
+      onA2uiRejected?.();
     }
   });
   return session;

@@ -1,20 +1,25 @@
-import { app, BrowserWindow, dialog, ipcMain, Notification } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Notification, safeStorage, shell } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { A2uiClientActionSchema, A2uiMessageListSchema, MessageProcessor } from '@a2ui/web_core/v0_9';
 import { z } from 'zod';
-import { loadModelBinding, openAgent, piThinkingLevel } from './agent.mjs';
+import { loadFixtureBinding, openAgent } from './agent.mjs';
 import { createPermissions, createRunQueue } from './project-runtime.mjs';
 import { createCsvStore } from './csv-store.mjs';
+import { createRuntimeDiscoveryHandler, discoverRuntimes, requireAppFrame } from './runtime-discovery.mjs';
+import { createOnboarding } from './onboarding.mjs';
+import { createBuiltinOnboarding } from './builtin-onboarding.mjs';
+import { createCredentialStore } from './credential-store.mjs';
+import { startToolServer } from './mcp-server.mjs';
+import { openCliWorkspace } from './workspace-runtime.mjs';
 import { readLocalJson, writeLocalJson } from './local-json.mjs';
 import { canvasLayout, createCanvasStore, dashboardQuery } from './canvas-store.mjs';
 import {
   basicComponents, catalogId, chartApi, coverageNote, dashboardId, dashboardRows, dashboardTree, filterApi, makeCatalog, version,
 } from './catalog.mjs';
 
-const cwd = fileURLToPath(new URL('../', import.meta.url));
 const unattended = process.env.SCENIX_UNATTENDED_TEST === '1';
 if (unattended && process.platform === 'darwin') app.setActivationPolicy('accessory');
 const requestSchema = z.discriminatedUnion('kind', [
@@ -27,7 +32,8 @@ const requestSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('save-canvas'), layout: canvasLayout }),
   z.object({ kind: z.literal('refresh-canvas'), path: z.string().optional() }),
   z.object({ kind: z.literal('restore') }),
-  z.object({ kind: z.literal('pi-status') }),
+  z.object({ kind: z.literal('runtime-options') }),
+  z.object({ kind: z.literal('runtime-choice'), id: z.string().max(40), model: z.string().max(200), effort: z.string().max(20) }).strict(),
   z.object({ kind: z.literal('share-samples'), enabled: z.boolean() }),
   z.object({ kind: z.literal('permission-status') }),
   z.object({ kind: z.literal('permission-revoke') }),
@@ -56,14 +62,15 @@ function csvCell(value) {
   return '"' + cell.replaceAll('"', '""') + '"';
 }
 
-function createWorkspace({ project, queue, getModel, publish }) {
+function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, getServer, publish }) {
   const csv = createCsvStore(project.folder);
   const home = app.getPath('userData');
   const canvas = createCanvasStore(join(home, project.folder ? `canvas-${project.id}.json` : 'canvas.json'));
   const permissions = createPermissions({ path: join(home, `permissions-${project.id}`), publish });
   const catalog = makeCatalog(chartApi, filterApi);
   let processor = new MessageProcessor([catalog]);
-  let agent;
+  const agents = new Map();
+  let selection;
   let activeTurn;
   let activeEntry;
   let a2uiRejected = false;
@@ -199,17 +206,32 @@ function createWorkspace({ project, queue, getModel, publish }) {
 
   async function request(input) {
     const value = requestSchema.parse(input);
-    if (value.kind === 'pi-status') {
-      try {
-        const { model } = await getModel();
-        return { state: 'ready', model: model.id, thinking: piThinkingLevel };
-      } catch (failure) {
-        return { state: failure.code === 'PI_NOT_CONFIGURED' ? 'empty' : 'error' };
-      }
-    }
     if (value.kind === 'permission-decision') return await permissions.decide(value);
     if (value.kind === 'permission-status') return await permissions.trusted();
     if (value.kind === 'permission-revoke') return await permissions.revoke();
+    const choices = runtimeChoices();
+    selection ??= choices[0];
+    if (value.kind === 'runtime-options') {
+      return { selection, choices: await Promise.all(choices.map(async item => {
+        const binding = getBinding(item.id);
+        const models = item.id === 'builtin'
+          ? await builtin.models(binding.provider, await binding.store.read(binding.provider))
+          : binding?.engines ?? [];
+        return { ...item, models };
+      })) };
+    }
+    if (value.kind === 'runtime-choice') {
+      if (busy) throw new Error('请等待当前操作完成。');
+      if (!choices.some(item => item.id === value.id)) throw new Error('请选择已配置的 Runtime。');
+      const binding = getBinding(value.id);
+      const models = value.id === 'builtin'
+        ? await builtin.models(binding.provider, await binding.store.read(binding.provider))
+        : binding?.engines ?? [];
+      if (!models.some(model => model.id === value.model && model.levels.includes(value.effort))) throw new Error('请选择可用的模型和思考强度。');
+      if (busy) throw new Error('请等待当前操作完成。');
+      selection = { id: value.id, model: value.model, effort: value.effort };
+      return selection;
+    }
     await (loading ??= ready());
     if (value.kind === 'restore') {
       return {
@@ -265,27 +287,51 @@ function createWorkspace({ project, queue, getModel, publish }) {
           phase('running');
           activeTurn = value.turnId;
           await mkdir(sessionDir, { recursive: true, mode: 0o700 });
-          agent ??= await openAgent({
-            cwd: project.folder ?? cwd,
-            binding: await getModel(),
-            sessionPath,
-            csv: agentCsv,
-            render: renderModelOutput,
-            dashboard: showDashboard,
-            onA2uiRejected: () => { a2uiRejected = true; },
+          const chosen = selection;
+          if (!chosen) throw new Error('请先完成 Runtime 配置。');
+          const configured = getBinding(chosen.id);
+          const toolOptions = {
+            csv: agentCsv, render: renderModelOutput, dashboard: showDashboard,
             exportDashboard: project.folder ? exportDashboard : undefined,
             sampleEnabled: () => history.samples,
-            onText: delta => {
-              activeEntry.answer += delta;
-              publish({ type: 'text', turnId: activeTurn, delta });
-            },
-          });
+          };
+          const onText = delta => {
+            activeEntry.answer += delta;
+            publish({ type: 'text', turnId: activeTurn, delta });
+          };
+          const requestRead = summary => permissions.request(summary, { onceOnly: true });
+          let agent = agents.get(chosen.id);
+          if (chosen.id === 'fixture' || chosen.id === 'builtin') {
+            const binding = chosen.id === 'fixture' ? await configured() : await builtin.bind({ ...configured, ...chosen });
+            if (!agent) {
+              agent = await openAgent({
+                cwd: project.folder ?? home, binding, sessionPath, ...toolOptions,
+                requestRead, onText,
+                onA2uiRejected: () => { a2uiRejected = true; },
+              });
+              agents.set(chosen.id, agent);
+            }
+            if (chosen.id === 'builtin') {
+              const model = agent.model;
+              if (model?.id !== binding.model.id) await agent.setModel(binding.model, { persist: false });
+              if (agent.thinkingLevel !== binding.thinkingLevel) agent.setThinkingLevel(binding.thinkingLevel, { persist: false });
+            }
+          } else {
+            if (!agent) {
+              agent = openCliWorkspace({ binding: configured, project, profile: home, getServer, toolOptions, onText, requestRead });
+              agents.set(chosen.id, agent);
+            }
+          }
           const prompt = value.kind === 'prompt'
             ? value.text
             : `用户执行了界面操作 ${JSON.stringify(value.action)}。结合当前对话理解这个操作，必要时更新原 surface。`;
-          await agent.prompt(prompt);
-          const last = agent.messages.at(-1);
-          if (last?.role === 'assistant' && last.stopReason === 'error') throw new Error(last.errorMessage);
+          if (chosen.id === 'builtin' || chosen.id === 'fixture') {
+            await agent.prompt(prompt);
+            const last = agent.messages.at(-1);
+            if (last?.role === 'assistant' && last.stopReason === 'error') throw new Error('模型未完成请求。请检查模型配置、登录和网络后重试。');
+          } else {
+            await agent.prompt(prompt, chosen);
+          }
           // A normal stop does not mean the rejected render was recovered.
           if (a2uiRejected && !dashboardShownThisTurn) throw new Error('未能生成图表，请重试。');
         }, () => phase('queued'));
@@ -309,7 +355,7 @@ function createWorkspace({ project, queue, getModel, publish }) {
     request,
     close() {
       permissions.close();
-      agent?.dispose();
+      for (const agent of agents.values()) agent.dispose();
       return csv.close();
     },
   };
@@ -336,15 +382,33 @@ app.whenReady().then(async () => {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => event.preventDefault());
   const projects = new Map();
-  const projectPath = join(app.getPath('userData'), 'projects.json');
+  const profile = app.getPath('userData');
+  const projectPath = join(profile, 'projects.json');
   const remembered = await readLocalJson(projectPath, projectListSchema, []);
   const queue = createRunQueue(3);
   let active = 'local';
-  let binding;
-  const getModel = () => binding ??= loadModelBinding().catch(error => {
-    binding = undefined;
-    throw error;
-  });
+  let fixtureBinding;
+  let server;
+  const getServer = () => server ??= startToolServer();
+  const fixture = unattended && process.env.SCENIX_PROVIDER === 'fixture' && process.env.SCENIX_MODEL === 'fixture' && !process.env.SCENIX_FIXTURE_CLI_DIR;
+  const page = new URL('../index.html', import.meta.url);
+  const builtin = createBuiltinOnboarding({ agentDir: profile, openBrowser: url => {
+    if (unattended) return Promise.reject(new Error('Fixture mode cannot open a browser.'));
+    return shell.openExternal(url);
+  } });
+  const checkEncryption = () => {
+    if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')) {
+      throw new Error('系统凭据加密不可用。');
+    }
+  };
+  const credentials = createCredentialStore({ path: join(profile, 'credentials.json'), cipher: {
+    encrypt(value) { checkEncryption(); return safeStorage.encryptString(value); },
+    decrypt(value) { checkEncryption(); return safeStorage.decryptString(value); },
+  } });
+  const discover = () => discoverRuntimes(unattended ? { directories: process.env.SCENIX_FIXTURE_CLI_DIR ? [process.env.SCENIX_FIXTURE_CLI_DIR] : [], cwd: profile } : undefined);
+  const onboarding = await createOnboarding({ path: join(profile, 'onboarding.json'), credentials, builtin, discover });
+  const runtimeChoices = () => fixture ? [{ id: 'fixture', model: process.env.SCENIX_MODEL, effort: 'off' }] : onboarding.choices();
+  const getBinding = id => id === 'fixture' && fixture ? () => fixtureBinding ??= loadFixtureBinding() : onboarding.binding(id);
 
   function send(event) {
     if (!window.isDestroyed()) window.webContents.send('scenix:event', event);
@@ -353,7 +417,7 @@ app.whenReady().then(async () => {
   function addProject(project) {
     if (projects.has(project.id)) return { id: project.id, label: project.label };
     const workspace = createWorkspace({
-      project, queue, getModel,
+      project, queue, getBinding, runtimeChoices, builtin, getServer,
       publish(event) {
         send({ ...event, workspaceId: project.id });
         const summary = { awaiting: '有一项操作等待审批', complete: '处理完成', failed: '处理失败' };
@@ -372,7 +436,8 @@ app.whenReady().then(async () => {
   }
 
   function getWorkspace(event, id) {
-    if (event.sender !== window.webContents || !projects.has(id)) throw new Error('未知的项目会话。');
+    requireAppFrame(event, window.webContents, page.href);
+    if (!runtimeChoices().length || !projects.has(id)) throw new Error('请先完成配置并打开项目会话。');
     return projects.get(id);
   }
 
@@ -400,11 +465,28 @@ app.whenReady().then(async () => {
     }
     return addProject(project);
   });
+  const discoveryChannel = 'scenix:runtime-discovery';
+  const setupChannel = 'scenix:onboarding';
+  ipcMain.handle(discoveryChannel, createRuntimeDiscoveryHandler({ webContents: window.webContents, pageUrl: page.href, discover }));
+  ipcMain.handle(setupChannel, async (event, action, input) => {
+    requireAppFrame(event, window.webContents, page.href);
+    if (action === 'status') return fixture ? { ready: true } : onboarding.status();
+    if (action === 'catalog') return onboarding.catalog();
+    if (action === 'cancel') return onboarding.cancel();
+    if (action === 'authenticate') {
+      if (unattended) throw new Error('替身环境不允许认证真实账号。');
+      return onboarding.authenticate(input);
+    }
+    if (action === 'finish') return onboarding.finish(input);
+    throw new Error('未知的首次配置操作。');
+  });
   window.on('closed', () => {
-    for (const channel of ['scenix:request', 'scenix:activate', 'scenix:project', 'scenix:projects']) ipcMain.removeHandler(channel);
+    for (const channel of ['scenix:request', 'scenix:activate', 'scenix:project', 'scenix:projects', discoveryChannel, setupChannel]) ipcMain.removeHandler(channel);
+    onboarding.cancel();
     queue.close();
     for (const workspace of projects.values()) void workspace.close();
+    void server?.then(instance => instance.close()).catch(() => {});
   });
-  await window.loadFile(fileURLToPath(new URL('../index.html', import.meta.url)));
+  await window.loadFile(fileURLToPath(page));
 });
 app.on('window-all-closed', () => app.quit());

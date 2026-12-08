@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { chooseModel, effortLabel, runtimeLabel } from './onboarding.jsx';
 
 // Lucide outlines; kept inline so the shell has no icon or network dependency.
 const icons = {
@@ -25,21 +26,15 @@ export function useMedia(query) {
   return matches;
 }
 
-export function RuntimeControl({ workspaceId }) {
+export function RuntimeControl({ options, busy, onChange, onRecoverBuiltin }) {
   const [open, setOpen] = useState(false);
-  const [status, setStatus] = useState(null);
   const trigger = useRef(null);
   const anchor = useRef(null);
   const popupId = useId();
-
-  async function readStatus() {
-    setStatus({ state: 'loading' });
-    try {
-      setStatus(await window.scenix.request(workspaceId, { kind: 'pi-status' }) ?? { state: 'empty' });
-    } catch {
-      setStatus({ state: 'error' });
-    }
-  }
+  const selected = options?.selection;
+  const choice = options?.choices.find(item => item.id === selected?.id);
+  const model = choice?.models.find(item => item.id === selected?.model);
+  const label = selected?.id === 'fixture' ? 'Pi' : runtimeLabel[selected?.id] ?? 'Runtime';
 
   useEffect(() => {
     if (!open) return;
@@ -58,12 +53,10 @@ export function RuntimeControl({ workspaceId }) {
         trigger.current?.focus();
       }
     }}>
-      <button type="button" ref={trigger} className="runtime-chip" aria-label="Pi Runtime" aria-haspopup="dialog"
-        aria-expanded={open} aria-controls={open ? popupId : undefined} onClick={() => {
-          setOpen(!open);
-          if (!open && status?.state !== 'loading') void readStatus();
-        }}>
-        Pi {status?.state === 'ready' && <small>{status.model}</small>} <Icon name="chevron" />
+      <button type="button" ref={trigger} className="runtime-chip" aria-label={label === 'Runtime' ? label : `${label} Runtime`} aria-haspopup="dialog"
+        aria-description={onRecoverBuiltin ? 'Scenix 内置需要恢复' : undefined}
+        aria-expanded={open} aria-controls={open ? popupId : undefined} onClick={() => setOpen(!open)}>
+        {label} {selected && <small>{model?.label ?? selected.model}</small>} {onRecoverBuiltin && <span aria-hidden="true">· 内置待恢复</span>} <Icon name="chevron" />
       </button>
       {open && (
         <section id={popupId} className="runtime-popover" role="dialog" aria-label="Runtime">
@@ -74,14 +67,31 @@ export function RuntimeControl({ workspaceId }) {
               trigger.current?.focus();
             }}>收起</button>
           </div>
-          {status?.state === 'ready' ? (
+          {onRecoverBuiltin && <button type="button" className="secondary" onClick={() => {
+            setOpen(false);
+            trigger.current?.focus();
+            onRecoverBuiltin();
+          }}>恢复 Scenix 内置</button>}
+          {selected && choice ? <>
             <div className="runtime-current">
-              <strong>Pi</strong><Icon name="check" />
-              <small>{status.model} · 思考{status.thinking === 'off' ? '关闭' : `：${status.thinking}`}</small>
+              <strong>{label}</strong><Icon name="check" />
+              <small>{model?.label ?? selected.model} · 思考：{effortLabel[selected.effort]}</small>
             </div>
-          ) : status?.state === 'loading' ? <p aria-live="polite">正在读取 Runtime 配置</p>
-            : status?.state === 'empty' ? <p>Pi 未连接。先在 Pi 中登录订阅服务或配置 API key。</p>
-            : <p className="error-text">Pi 配置不可用。确认本机凭据及模型配置后，重新打开 Scenix。</p>}
+            {choice.models.length > 0 && <div className="runtime-selectors">
+              {options.choices.length > 1 && <label>Runtime<select value={selected.id} disabled={busy}
+                onChange={event => onChange(options.choices.find(item => item.id === event.target.value))}>
+                {options.choices.map(item => <option value={item.id} key={item.id}>{runtimeLabel[item.id]}</option>)}
+              </select></label>}
+              <label>模型<select value={selected.model} disabled={busy}
+                onChange={event => onChange(chooseModel(selected, choice.models, event.target.value))}>
+                {choice.models.map(item => <option value={item.id} key={item.id}>{item.label}</option>)}
+              </select></label>
+              <label>思考强度<select value={selected.effort} disabled={busy}
+                onChange={event => onChange({ ...selected, effort: event.target.value })}>
+                {model?.levels.map(level => <option value={level} key={level}>{effortLabel[level]}</option>)}
+              </select></label>
+            </div>}
+          </> : <p aria-live="polite">{options ? '无法读取 Runtime 配置。' : '正在读取 Runtime 配置'}</p>}
         </section>
       )}
     </div>
