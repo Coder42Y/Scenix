@@ -1,9 +1,115 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildCodexArgs, codexRuntime } from '../src/runtimes/codex.mjs';
+import { buildDashboardHandoff, locateHandoffLauncher, prepareCodexTurn } from '../src/runtimes/codex-handoff.mjs';
+import { startToolServer } from '../src/mcp-server.mjs';
+import { openCliWorkspace } from '../src/workspace-runtime.mjs';
+
+const schema = [{ name: 'region', type: 'VARCHAR' }, { name: 'orders', type: 'BIGINT' }];
+const handoff = buildDashboardHandoff({ columns: schema, query: { title: '标题', dimension: 'region', metric: 'orders', aggregation: 'sum' } });
+const summary = { goal: 'continue-analysis', completed: 'updated-canvas', todo: 'answer-request' };
+
+test('handoff is query-only and an incompatible metric does not become a count', () => {
+  const query = { ...handoff.canvas, source: '/synthetic/orders.csv', results: ['RAW_ROW'], title: 'private title' };
+  assert.deepEqual(buildDashboardHandoff({ query, columns: schema }), {
+    version: 1, canvas: { dimension: 'region', metric: 'orders', aggregation: 'sum' },
+  });
+  assert.deepEqual(buildDashboardHandoff({ query, columns: [schema[0]] }), { version: 1 });
+  assert.deepEqual(buildDashboardHandoff({ query: { ...query, granularity: 'month' }, columns: schema }), { version: 1 });
+});
+
+test('Codex same-turn schema gate allows approved tools, suppresses samples and sanitizes failures', async () => {
+  let active = true;
+  let changes = 0;
+  const gate = Promise.withResolvers();
+  const turn = prepareCodexTurn({ handoff, current: () => active, toolOptions: {
+    csv: { describe: () => ({ columns: schema, rowCount: 4, path: '/synthetic/orders.csv' }), sample: () => assert.fail('sample') },
+    dashboard: () => ++changes,
+    exportDashboard: async () => { await gate.promise; throw new Error('/synthetic/orders.csv'); },
+  } });
+  const invoke = (name, args = {}) => turn.toolset.tools.find(tool => tool.name === name).execute(args);
+  await assert.rejects(invoke('csv_dashboard'), /prepare_handoff/);
+  await assert.rejects(invoke('prepare_handoff', { ...summary, path: '/synthetic/orders.csv' }), /摘要无效/);
+  await invoke('prepare_handoff', summary);
+  await assert.rejects(invoke('prepare_handoff', summary), /摘要无效/);
+  assert.match(turn.prompt('请修改图表'), /"dimension":"region"/);
+  assert.deepEqual(JSON.parse((await invoke('csv_describe')).text), { rowCount: 4, columns: schema });
+  await invoke('csv_dashboard');
+  assert.equal(changes, 1);
+  const exportCall = invoke('export_dashboard_csv');
+  await assert.rejects(invoke('csv_dashboard'), /工具正在结算/);
+  gate.resolve();
+  await assert.rejects(exportCall, { message: 'Scenix 工具未完成。' });
+  active = false;
+  await assert.rejects(invoke('csv_dashboard'), /请求已结束/);
+  assert.equal(changes, 1);
+});
+
+test('missing verified canvas requires clarification and never opens a chart write', async () => {
+  const turn = prepareCodexTurn({ handoff: { version: 1 }, current: () => true, toolOptions: {
+    dashboard: () => assert.fail('unverified chart cannot be changed'),
+  } });
+  const invoke = (name, args) => turn.toolset.tools.find(tool => tool.name === name).execute(args);
+  await assert.rejects(invoke('prepare_handoff', summary), /摘要无效/);
+  await invoke('prepare_handoff', { ...summary, completed: 'no-verified-result', todo: 'clarify-request' });
+  await assert.rejects(invoke('csv_dashboard', {}), /没有可验证/);
+  assert.match(turn.prompt('继续'), /澄清/);
+});
+
+test('isolated workspace CLI receives only the local handoff via stdin and can change the chart through MCP', async t => {
+  const profile = await mkdtemp(join(tmpdir(), 'scenix-handoff-test-'));
+  t.after(() => rm(profile, { recursive: true, force: true }));
+  const launcher = join(profile, 'launcher');
+  const legacy = join(profile, 'legacy-codex');
+  const script = `#!${process.execPath}
+const assert = require('node:assert/strict');
+(async () => {
+  const args = process.argv.slice(2);
+  const mcp = args.find(arg => arg.startsWith('mcp_servers.scenix.url='));
+  assert.ok(args.includes('--ephemeral') && args.includes('mcp_servers.scenix.required=true'));
+  assert.ok(!args.includes('resume') && !args.join(' ').includes('Synthetic user prompt'));
+  let prompt = '';
+  for await (const chunk of process.stdin) prompt += chunk;
+  assert.match(prompt, /"canvas":\\{"dimension":"region","metric":"orders"/);
+  assert.match(prompt, /Synthetic user prompt/);
+  async function call(name, args) {
+    const response = await fetch(JSON.parse(mcp.split('=')[1]), {method: 'POST', headers: {
+      authorization: 'Bearer ' + process.env.SCENIX_MCP_TOKEN,
+      'content-type': 'application/json', accept: 'application/json, text/event-stream',
+    }, body: JSON.stringify({jsonrpc:'2.0', id:1, method:'tools/call', params:{name, arguments:args}})});
+    return (await response.json()).result;
+  }
+  const query = {title:'Monthly', dimension:'month', metric:'orders', aggregation:'sum'};
+  assert.equal((await call('csv_dashboard', query)).isError, true);
+  assert.match((await call('/synthetic/private.csv', {})).content[0].text, /^工具不可用。$/);
+  assert.equal((await call('prepare_handoff', ${JSON.stringify(summary)})).isError, undefined);
+  assert.equal((await call('csv_dashboard', query)).isError, undefined);
+  console.log(JSON.stringify({type:'turn.completed'}));
+})().catch(error => { console.error(error.message); process.exitCode = 1; });
+`;
+  await writeFile(launcher, script, { mode: 0o700 });
+  await writeFile(legacy, 'unexpected legacy executable', { mode: 0o700 });
+  const pin = createHash('sha256').update(script).digest('hex');
+  assert.equal(await locateHandoffLauncher(launcher, '0'.repeat(64)), undefined);
+  const isolatedCodex = await locateHandoffLauncher(launcher, pin);
+  assert.ok(isolatedCodex);
+  const server = await startToolServer();
+  t.after(() => server.close());
+  const charts = [];
+  const workspace = openCliWorkspace({ binding: { id: 'codex', executable: legacy }, project: {}, profile,
+    isolatedCodex, getServer: () => server, onText() {}, toolOptions: { dashboard(query) { charts.push(query); return 2; } } });
+  t.after(() => workspace.dispose());
+  assert.deepEqual(charts, []);
+  await workspace.prompt('Synthetic user prompt', { model: 'default', effort: 'default' }, handoff);
+  assert.deepEqual(charts, [{ title: 'Monthly', dimension: 'month', metric: 'orders', aggregation: 'sum' }]);
+  await writeFile(launcher, '# modified after selection', { mode: 0o700 });
+  await assert.rejects(workspace.prompt('Synthetic user prompt', { model: 'default', effort: 'default' }, handoff), /本机 Runtime 未完成/);
+  assert.equal(charts.length, 1);
+});
 
 const mcp = { url: 'http://127.0.0.1:1/mcp/x', token: 'secret-token', headers: { authorization: 'Bearer secret-token' } };
 

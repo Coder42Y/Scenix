@@ -1,14 +1,15 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { instructions } from './agent.mjs';
 import { claudeRuntime } from './runtimes/claude-code.mjs';
 import { codexRuntime } from './runtimes/codex.mjs';
+import { locateHandoffLauncher, prepareCodexTurn } from './runtimes/codex-handoff.mjs';
 import { createTools } from './tools.mjs';
 import { textReadTool } from './read-policy.mjs';
 
-export function openCliWorkspace({ binding, project, profile, getServer, toolOptions, requestRead, onText }) {
+export function openCliWorkspace({ binding, project, profile, getServer, toolOptions, requestRead, onText, isolatedCodex }) {
   const { id, diskAccess, executable, envPath } = binding;
-  const runtime = (id === 'claude-code' ? claudeRuntime : codexRuntime)({ executable });
+  const runtime = (id === 'claude-code' ? claudeRuntime : codexRuntime)({ executable: isolatedCodex?.executable ?? executable });
   const tools = createTools(toolOptions);
   const mediated = id === 'claude-code' && diskAccess === 'ask';
   if (mediated) tools.tools.push(textReadTool({ cwd: project.folder ?? profile, policy: 'ask', ask: requestRead }));
@@ -16,40 +17,54 @@ export function openCliWorkspace({ binding, project, profile, getServer, toolOpt
   let active;
   let closed = false;
   return {
-    async prompt(prompt, selection) {
+    async prompt(prompt, selection, handoff) {
       let temp;
       let mcp;
+      let handoffTurn;
+      let acceptsTools = false;
       try {
+        if (handoff && !isolatedCodex) throw new Error('交接需要已验证的隔离 Runtime。');
+        if (isolatedCodex) handoffTurn = prepareCodexTurn({ handoff, toolOptions, current: () => !closed && acceptsTools });
         temp = await mkdtemp(join(profile, 'cli-turn-'));
-        mcp = (await getServer()).addSession(tools);
+        mcp = (await getServer()).addSession(handoffTurn?.toolset ?? tools);
         let mcpConfigPath;
         if (id === 'claude-code') {
           mcpConfigPath = join(temp, 'mcp.json');
           await writeFile(mcpConfigPath, JSON.stringify({ mcpServers: { scenix: { type: 'http', url: mcp.url, headers: mcp.headers } } }), { mode: 0o600, flag: 'wx' });
         }
+        if (isolatedCodex && (id !== 'codex' || await realpath(executable) === isolatedCodex.executable ||
+          !(await locateHandoffLauncher(isolatedCodex.executable, isolatedCodex.sha256)))) {
+          throw new Error('交接需要独立的隔离启动器。');
+        }
         if (closed) throw new Error();
         let streamed = false;
+        acceptsTools = true;
         active = runtime.execute({
-          prompt, cwd: id === 'claude-code' && project.folder ? project.folder : temp,
+          prompt: handoffTurn ? handoffTurn.prompt(prompt) : prompt,
+          cwd: id === 'claude-code' && project.folder ? project.folder : temp,
           // Native Read/Glob/Grep may be allowed within the CLI working directory.
           // On ask, only expose Scenix's mediated read tool, never native reads.
           mcp, mcpConfigPath, envPath, diskAccess: mediated ? 'deny' : diskAccess, systemPrompt: instructions,
           toolNames: tools.tools.map(tool => tool.name),
           model: selection.model === 'default' ? undefined : selection.model,
           effort: selection.effort === 'default' ? undefined : selection.effort,
-          resumeSessionId,
-          onText: text => { streamed = true; onText(text); },
+          resumeSessionId: handoffTurn ? undefined : resumeSessionId,
+          handoffOnly: Boolean(handoffTurn),
+          onText: text => { if (!closed) { streamed = true; onText(text); } },
         });
         const output = await active.result;
-        resumeSessionId = output.sessionId;
-        if (!streamed && output.text) onText(output.text);
+        handoffTurn?.finish();
+        if (!handoffTurn) resumeSessionId = output.sessionId;
+        if (!closed && !streamed && output.text) onText(output.text);
       } catch {
         // CLI stdout/stderr can include auth or MCP details; never send raw failures to the UI.
         throw new Error('本机 Runtime 未完成请求。请检查登录、网络或工具权限后重试。');
       } finally {
+        acceptsTools = false;
         active = undefined;
         mcp?.close();
-        tools.endTurn();
+        await handoffTurn?.drain();
+        (handoffTurn?.toolset ?? tools).endTurn();
         if (temp) await rm(temp, { recursive: true, force: true }).catch(() => {});
       }
     },
