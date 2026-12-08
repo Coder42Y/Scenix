@@ -71,9 +71,15 @@ else {
   assert.equal(await page.getByRole('checkbox', { name: /Claude Code/ }).isChecked(), true);
   await page.getByRole('button', { name: '下一步' }).click();
   await page.getByRole('heading', { name: '模型和思考强度' }).waitFor();
+  const disabledEffort = page.getByRole('radio', { name: '极高', exact: true });
+  assert.equal(await disabledEffort.isDisabled(), true);
+  assert.equal(await disabledEffort.evaluate(input => getComputedStyle(input).cursor), 'not-allowed');
   await page.getByRole('radio', { name: '高', exact: true }).check();
   await page.getByRole('button', { name: '下一步' }).click();
+  await page.setViewportSize({ width: 430, height: 580 });
   assert.equal(await page.getByRole('radio', { name: /^询问/ }).isChecked(), true);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth), true);
+  await page.setViewportSize({ width: 1280, height: 790 });
   await page.getByRole('button', { name: '完成设置' }).click();
   await send(page, '第一条消息');
   await page.getByText('由本机 Runtime 返回', { exact: true }).first().waitFor();
@@ -178,10 +184,11 @@ test('C onboarding renders prototype marks and local type without enabling unava
 
 test('C onboarding exposes the built-in account fallback when no local CLI is usable', { timeout: 30000 }, async t => {
   const rig = await setup(t);
-  const page = await rig.window();
+  const page = await rig.window({ width: 430, height: 580 });
   await page.getByRole('heading', { name: '选择 Runtime' }).waitFor();
   await page.getByRole('button', { name: '下一步' }).click();
   await page.getByRole('heading', { name: '登录模型账号' }).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth), true);
   const next = page.getByRole('button', { name: '下一步' });
   assert.equal(await next.isDisabled(), true);
   await page.getByText('其他订阅', { exact: true }).click();

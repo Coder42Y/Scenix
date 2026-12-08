@@ -78,7 +78,8 @@
 .ob-effort label { position: relative; flex: 1; min-width: fit-content; text-align: center; cursor: pointer; }
 .ob-effort span { display: block; padding: 8px 4px; border-radius: 9px; }
 .ob-effort :checked + span { background: var(--ob-surface); box-shadow: 0 1px 2px color-mix(in oklch, var(--ob-text) 18%, transparent); font-weight: 500; }
-.ob-effort :disabled + span { opacity: .5; text-decoration: line-through; cursor: not-allowed; }
+.ob-effort label:has(:disabled) { cursor: not-allowed; }
+.ob-effort :disabled + span { opacity: .5; text-decoration: line-through; }
 .ob-effort :focus-visible + span { outline: 2px solid var(--ob-accent); }
 .ob-note { padding: 12px 14px; border-radius: 12px; background: #f9ece0; font-size: 13px; }
 @media (max-width: 480px) { .ob-card { padding: 20px; } .ob-card h1 { font-size: 24px; } }

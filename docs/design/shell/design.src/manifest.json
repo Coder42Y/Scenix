@@ -17,15 +17,15 @@
   "stylesheet": "styles.css",
   "tokens": {
     "neutral": [
-      "oklch(0.972 0.002 270)",
-      "oklch(0.945 0.003 270)",
-      "oklch(0.9 0.003 270)",
-      "oklch(0.55 0.006 270)",
-      "oklch(0.22 0.005 270)"
+      "oklch(0.985 0 0)",
+      "oklch(0.945 0 0)",
+      "oklch(0.9 0 0)",
+      "oklch(0.52 0 0)",
+      "oklch(0.18 0 0)"
     ],
     "semantic": {
-      "primary": "oklch(0.58 0.16 245)",
-      "secondary": "oklch(0.55 0.006 270)",
+      "primary": "oklch(0.18 0 0)",
+      "secondary": "oklch(0.52 0 0)",
       "tertiary": "oklch(0.68 0.008 270)",
       "info": "oklch(0.58 0.16 245)",
       "success": "oklch(0.64 0.16 150)",
@@ -51,8 +51,8 @@
       "lg": "20px"
     },
     "shadow": {
-      "card": "0 0 0 0.5px oklch(0.22 0.005 270 / 0.1), 0 1px 2px oklch(0.22 0.005 270 / 0.06), 0 8px 24px -12px oklch(0.22 0.005 270 / 0.14)",
-      "overlay": "0 0 0 0.5px oklch(0.22 0.005 270 / 0.12), 0 16px 48px -16px oklch(0.22 0.005 270 / 0.3)"
+      "card": "0 0 0 0.5px oklch(0.18 0 0 / 0.1), 0 1px 2px oklch(0.18 0 0 / 0.06), 0 8px 24px -12px oklch(0.18 0 0 / 0.14)",
+      "overlay": "0 0 0 0.5px oklch(0.18 0 0 / 0.12), 0 16px 48px -16px oklch(0.18 0 0 / 0.3)"
     },
     "spacing": [
       4,
@@ -70,50 +70,50 @@
         "items": [
           {
             "name": "--bg",
-            "light": "oklch(0.972 0.002 270)",
-            "dark": "oklch(0.17 0.003 270)",
+            "light": "oklch(0.985 0 0)",
+            "dark": "oklch(0.145 0 0)",
             "note": "窗口底色"
           },
           {
             "name": "--sidebar",
-            "light": "color-mix(in oklch, oklch(0.94 0.004 270) 82%, transparent)",
-            "dark": "color-mix(in oklch, oklch(0.21 0.004 270) 80%, transparent)",
+            "light": "color-mix(in oklch, oklch(0.96 0 0) 84%, transparent)",
+            "dark": "color-mix(in oklch, oklch(0.185 0 0) 82%, transparent)",
             "note": "会话列表底色，半透明毛玻璃"
           },
           {
             "name": "--surface",
             "light": "oklch(1 0 0)",
-            "dark": "oklch(0.215 0.004 270)",
+            "dark": "oklch(0.19 0 0)",
             "note": "卡片、面板"
           },
           {
             "name": "--raised",
-            "light": "oklch(0.985 0.002 270)",
-            "dark": "oklch(0.25 0.005 270)",
+            "light": "oklch(0.99 0 0)",
+            "dark": "oklch(0.23 0 0)",
             "note": "悬浮、嵌套"
           },
           {
             "name": "--tint",
-            "light": "oklch(0.945 0.003 270)",
-            "dark": "oklch(0.27 0.005 270)",
+            "light": "oklch(0.945 0 0)",
+            "dark": "oklch(0.25 0 0)",
             "note": "hover、分段控件底、标签底"
           },
           {
             "name": "--border",
-            "light": "oklch(0.9 0.003 270)",
-            "dark": "oklch(0.31 0.005 270)",
+            "light": "oklch(0.9 0 0)",
+            "dark": "oklch(0.3 0 0)",
             "note": "1px 分隔线"
           },
           {
             "name": "--text",
-            "light": "oklch(0.22 0.005 270)",
-            "dark": "oklch(0.95 0.003 270)",
+            "light": "oklch(0.18 0 0)",
+            "dark": "oklch(0.96 0 0)",
             "note": "正文"
           },
           {
             "name": "--text-muted",
-            "light": "oklch(0.55 0.006 270)",
-            "dark": "oklch(0.7 0.006 270)",
+            "light": "oklch(0.52 0 0)",
+            "dark": "oklch(0.68 0 0)",
             "note": "次要文字"
           }
         ]
@@ -123,21 +123,21 @@
         "items": [
           {
             "name": "--accent",
-            "light": "oklch(0.58 0.16 245)",
-            "dark": "oklch(0.7 0.14 245)",
+            "light": "oklch(0.18 0 0)",
+            "dark": "oklch(0.96 0 0)",
             "note": "主按钮、选中、焦点"
           },
           {
             "name": "--accent-fg",
             "light": "oklch(1 0 0)",
-            "dark": "oklch(0.15 0.01 245)",
+            "dark": "oklch(0.145 0 0)",
             "note": "accent 上的文字"
           },
           {
             "name": "--accent-soft",
-            "light": "color-mix(in oklch, var(--accent) 10%, transparent)",
-            "dark": "",
-            "note": "accent 的 10% 浅底"
+            "light": "color-mix(in oklch, var(--accent) 8%, transparent)",
+            "dark": "color-mix(in oklch, var(--accent) 12%, transparent)",
+            "note": "accent 浅底（浅色 8%、深色 12%）"
           },
           {
             "name": "--success",
@@ -170,8 +170,8 @@
         "items": [
           {
             "name": "--c1",
-            "light": "oklch(0.58 0.16 245)",
-            "dark": "oklch(0.7 0.14 245)",
+            "light": "oklch(0.18 0 0)",
+            "dark": "oklch(0.96 0 0)",
             "note": "图表主系列（= accent）"
           },
           {
@@ -253,26 +253,42 @@
           }
         ]
       }
+    ],
+    "neutrals": [
+      "oklch(0.985 0 0)",
+      "oklch(0.945 0 0)",
+      "oklch(0.9 0 0)",
+      "oklch(0.52 0 0)",
+      "oklch(0.18 0 0)"
     ]
   },
   "copy_rules": [
-    "主操作用「动词 + 名词」：导出 CSV、允许一次、新建会话；单义的次操作可以简写：拒绝、重试、收起。",
+    "尽量减少不必要的说明性文字：控件状态本身能表达的（如禁用置灰、选中态、标题），不额外加解释文案。",
+    "主操作用「动词 + 名词」：导出 CSV、允许一次、新建对话；单义的次操作可以简写：拒绝、重试、收起、关闭。",
     "报错写原因和下一步，不道歉，不用感叹号。",
-    "不用「请」「您」；状态用名词短语：分析中、等你批准、已完成。",
+    "不用「请」「您」；状态用名词短语：分析中、等你批准、已完成、查看中。",
     "中文用全角标点，数字和千分位保持半角：18,420、¥2.84M。",
     "Runtime、模型、工具名保持原文：Claude Code、gpt-6.2-sol、csv_dashboard。",
     "图表和卡片标题写结论句，不写「趋势」「概览」。"
   ],
   "screens": [
     {
-      "name": "主界面",
-      "file": "screens/main.html",
-      "dark_file": "screens/main-dark.html"
+      "name": "纯对话态（默认）",
+      "file": "screens/chat-default.html",
+      "dark_file": "screens/chat-default-dark.html"
     },
     {
-      "name": "新建会话（空画布）",
-      "file": "screens/main-empty.html",
-      "dark_file": "screens/main-empty.html"
+      "name": "分屏态（Artifact 侧栏展开）",
+      "file": "screens/chat-split.html",
+      "dark_file": "screens/chat-split-dark.html"
+    },
+    {
+      "name": "全屏态（Artifact 全屏查看）",
+      "file": "screens/chat-fullscreen.html"
+    },
+    {
+      "name": "空会话首页",
+      "file": "screens/chat-empty.html"
     }
   ],
   "components": [
@@ -657,6 +673,71 @@
       "layout": "wide"
     },
     {
+      "id": "artifact-panel",
+      "name": "ArtifactPanel 可视化侧栏",
+      "category": "数据展示",
+      "source": "shadcn-ui",
+      "layout": "wide",
+      "interface": "interface ArtifactPanelProps {\n  open: boolean;\n  fullscreen: boolean;\n  artifact: ArtifactDetail | null;\n  artifacts: ArtifactSummary[];   // >= 2 时显示顶部版本切换下拉器\n  state: 'ready' | 'loading' | 'empty' | 'error';\n  onSelectArtifact(id: string): void;\n  onToggleFullscreen(): void;\n  onClose(): void;\n  onExportCsv(): void;\n  onRetry(): void;\n}",
+      "props": [
+        {
+          "name": "open",
+          "desc": "是否展开右侧可视化边栏",
+          "type": "boolean",
+          "default": "false"
+        },
+        {
+          "name": "fullscreen",
+          "desc": "全屏模式，占满顶栏下方 100% 区域",
+          "type": "boolean",
+          "default": "false"
+        },
+        {
+          "name": "artifacts",
+          "desc": "当前会话的全部产出摘要，>=2 时提供下拉切换",
+          "type": "ArtifactSummary[]",
+          "default": "[]"
+        },
+        {
+          "name": "state",
+          "desc": "边栏内容区加载/空/报错状态",
+          "type": "'ready' | 'loading' | 'empty' | 'error'",
+          "default": "ready"
+        }
+      ],
+      "states": [
+        {
+          "name": "default",
+          "file": "states/artifact-panel-default.html"
+        },
+        {
+          "name": "fullscreen",
+          "file": "states/artifact-panel-fullscreen.html"
+        },
+        {
+          "name": "loading",
+          "file": "states/artifact-panel-loading.html"
+        },
+        {
+          "name": "empty",
+          "file": "states/artifact-panel-empty.html"
+        },
+        {
+          "name": "error",
+          "file": "states/artifact-panel-error.html"
+        },
+        {
+          "name": "dark",
+          "file": "states/artifact-panel-default.html"
+        }
+      ],
+      "skipped_states": {
+        "hover-focus": "操作按钮复用 Button 与 IconButton 规范",
+        "disabled": "边栏无全局禁用态，内容异常时显示 error 或 empty",
+        "selected": "选中状态在版本切换菜单及对应 ArtifactCard 上体现"
+      }
+    },
+    {
       "id": "chat-message",
       "name": "ChatMessage 对话消息",
       "category": "反馈",
@@ -747,6 +828,66 @@
       }
     },
     {
+      "id": "artifact-card",
+      "name": "ArtifactCard 可视化产出卡",
+      "category": "反馈",
+      "source": "shadcn-ui",
+      "interface": "interface ArtifactCardProps {\n  artifact: ArtifactSummary;\n  selected: boolean;      // 当前右侧边栏正在展示该卡\n  state: 'ready' | 'loading' | 'error' | 'disabled';\n  error?: string;\n  onSelect(id: string): void;\n  onRetry?(id: string): void;\n}",
+      "props": [
+        {
+          "name": "artifact",
+          "desc": "产出摘要（标题、数据源、指标与图表计数）",
+          "type": "ArtifactSummary",
+          "default": "-"
+        },
+        {
+          "name": "selected",
+          "desc": "对应边栏正在展示，卡片高亮显示「查看中」",
+          "type": "boolean",
+          "default": "false"
+        },
+        {
+          "name": "state",
+          "desc": "卡片状态",
+          "type": "'ready' | 'loading' | 'error' | 'disabled'",
+          "default": "ready"
+        }
+      ],
+      "states": [
+        {
+          "name": "default",
+          "file": "states/artifact-card-default.html"
+        },
+        {
+          "name": "hover-focus",
+          "file": "states/artifact-card-hover.html"
+        },
+        {
+          "name": "selected",
+          "file": "states/artifact-card-selected.html"
+        },
+        {
+          "name": "loading",
+          "file": "states/artifact-card-loading.html"
+        },
+        {
+          "name": "error",
+          "file": "states/artifact-card-error.html"
+        },
+        {
+          "name": "disabled",
+          "file": "states/artifact-card-disabled.html"
+        },
+        {
+          "name": "dark",
+          "file": "states/artifact-card-default.html"
+        }
+      ],
+      "skipped_states": {
+        "empty": "模型未生成可视化产出时不渲染卡片"
+      }
+    },
+    {
       "id": "approval-card",
       "name": "ApprovalCard 读盘审批卡",
       "category": "反馈",
@@ -799,8 +940,14 @@
       "name": "Composer 输入框",
       "category": "输入",
       "source": "shadcn-ui",
-      "interface": "interface ComposerProps {\n  value: string;\n  busy: boolean;\n  canSend: boolean;\n  onSend(text: string): void;\n  onStop(): void;\n  onAttach(files: File[]): void;\n  attachments?: { id: string; name: string; size: string }[];\n  onRemoveAttachment?(id: string): void;\n}",
+      "interface": "interface ComposerProps {\n  value: string;\n  ghostPrompt?: string;   // 输入为空时显示内联灰色推荐词；Tab / ArrowRight 补全\n  busy: boolean;\n  canSend: boolean;\n  onChange(value: string): void;\n  onAcceptGhost?(): void;\n  onSend(text: string): void;\n  onStop(): void;\n  onAttach(files: File[]): void;\n  attachments?: { id: string; name: string; size: string }[];\n  onRemoveAttachment?(id: string): void;\n}",
       "props": [
+        {
+          "name": "ghostPrompt",
+          "desc": "空输入时内联显示的灰色推荐词，聚焦按 Tab / → 填入",
+          "type": "string | undefined",
+          "default": "undefined"
+        },
         {
           "name": "busy",
           "desc": "分析进行中，按钮变停止",
@@ -834,6 +981,10 @@
           "file": "states/composer-loading.html"
         },
         {
+          "name": "empty",
+          "file": "states/composer-empty.html"
+        },
+        {
           "name": "disabled",
           "file": "states/composer-disabled.html"
         },
@@ -850,9 +1001,7 @@
           "file": "states/composer-default.html"
         }
       ],
-      "skipped_states": {
-        "empty": "空输入框就是 default，占位文案已展示"
-      }
+      "skipped_states": {}
     },
     {
       "id": "runtime-tile",
@@ -909,66 +1058,6 @@
         }
       ],
       "skipped_states": {}
-    },
-    {
-      "id": "privacy-inspector",
-      "name": "PrivacyInspector 已发给模型的内容",
-      "category": "反馈",
-      "source": "shadcn-ui",
-      "interface": "interface PrivacyInspectorProps {\n  open: boolean;\n  samples: boolean;                 // 是否发送少量样本行\n  request?: { status: number | null; body: string };  // status 为 null 表示等待服务返回\n  busy: boolean;\n  onSamplesChange(value: boolean): void;\n  onClose(): void;\n}",
-      "props": [
-        {
-          "name": "samples",
-          "desc": "发送少量样本行，默认关闭",
-          "type": "boolean",
-          "default": "false"
-        },
-        {
-          "name": "request",
-          "desc": "最近一条模型请求，body 为完整请求体",
-          "type": "{ status; body } | undefined",
-          "default": "undefined"
-        },
-        {
-          "name": "busy",
-          "desc": "分析进行中，开关禁用",
-          "type": "boolean",
-          "default": "false"
-        }
-      ],
-      "states": [
-        {
-          "name": "default",
-          "file": "states/inspector-default.html"
-        },
-        {
-          "name": "hover-focus",
-          "file": "states/inspector-focus.html"
-        },
-        {
-          "name": "loading",
-          "file": "states/inspector-loading.html"
-        },
-        {
-          "name": "empty",
-          "file": "states/inspector-empty.html"
-        },
-        {
-          "name": "error",
-          "file": "states/inspector-error.html"
-        },
-        {
-          "name": "disabled",
-          "file": "states/inspector-disabled.html"
-        },
-        {
-          "name": "dark",
-          "file": "states/inspector-default.html"
-        }
-      ],
-      "skipped_states": {
-        "selected": "展开态由顶栏按钮的 aria-expanded 表达，面板本身没有选中态"
-      }
     },
     {
       "id": "runtime-popover",
@@ -1033,11 +1122,12 @@
       "skipped_states": {}
     },
     {
-      "id": "canvas-empty",
-      "name": "CanvasEmpty 画布空状态",
+      "id": "chat-empty",
+      "name": "ChatEmpty 对话空状态",
       "category": "反馈",
       "source": "shadcn-ui",
-      "interface": "interface CanvasEmptyProps {\n  importing: boolean;\n  error?: string;\n  examples: string[];\n  onPickFile(): void;\n  onDropFiles(files: File[]): void;\n  onAsk(question: string): void;\n}",
+      "layout": "wide",
+      "interface": "interface ChatEmptyProps {\n  importing: boolean;\n  error?: string;\n  onPickFile(): void;\n  onDropFiles(files: File[]): void;\n}",
       "props": [
         {
           "name": "importing",
@@ -1050,46 +1140,49 @@
           "desc": "导入失败原因",
           "type": "string | undefined",
           "default": "undefined"
-        },
-        {
-          "name": "examples",
-          "desc": "常用问题，点击填入输入框",
-          "type": "string[]",
-          "default": "-"
         }
       ],
       "states": [
         {
           "name": "default",
-          "file": "states/canvas-empty-default.html"
+          "file": "states/chat-empty-default.html"
         },
         {
           "name": "hover-focus",
-          "file": "states/canvas-empty-drag.html"
+          "file": "states/chat-empty-drag.html"
         },
         {
           "name": "loading",
-          "file": "states/canvas-empty-loading.html"
+          "file": "states/chat-empty-loading.html"
         },
         {
           "name": "error",
-          "file": "states/canvas-empty-error.html"
+          "file": "states/chat-empty-error.html"
         },
         {
           "name": "empty",
-          "file": "states/canvas-empty-default.html"
+          "file": "states/chat-empty-default.html"
         },
         {
           "name": "dark",
-          "file": "states/canvas-empty-default.html"
+          "file": "states/chat-empty-default.html"
         }
       ],
       "skipped_states": {
-        "disabled": "空画布始终可用，没有禁用态",
-        "selected": "空画布没有选中态"
-      },
-      "layout": "wide"
+        "disabled": "对话空态始终可用，没有禁用态",
+        "selected": "对话空态没有选中态"
+      }
     }
   ],
-  "interfaces": "type RuntimeId = 'builtin' | 'pi' | 'claude-code' | 'codex' | 'agy';\ntype AccessPolicy = 'ask' | 'allow' | 'deny';          // 读取项目以外文件：询问、默认同意、拒绝\ntype ThinkingLevel = 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'default';   // default = 跟随 CLI 默认\n\ninterface ModelChoice { id: string; name: string; reasoning: boolean }\n\ninterface DetectedRuntime {\n  id: RuntimeId;\n  version?: string;\n  path?: string;            // 登录 shell 解析出的真实二进制，不是 shell 函数\n  status: 'ready' | 'missing' | 'error';\n  supportedPolicies: AccessPolicy[];   // Codex 只有 ['allow']\n}\n\ninterface Session {\n  id: string;\n  label: string;\n  runtime: RuntimeId;\n  phase: 'idle' | 'running' | 'waiting-approval' | 'done' | 'failed';\n  updatedAt: string;\n}\n\ninterface ChatTurn {\n  question: string;\n  tools: { name: string; summary: string; status: 'running' | 'done' | 'failed' }[];\n  answer?: string;\n  error?: { message: string; code?: string };\n}\n\n// 对应 app/src/renderer.jsx 的 decide(choice)：once = 允许一次，always = 始终允许所有操作，deny = 拒绝\ntype ApprovalDecision = 'once' | 'always' | 'deny';\ninterface ApprovalRequest { id: string; summary: string; path?: string }\n\n// 对应 app/src/catalog.mjs：A2UI v0.9 组件目录，图表是 Vega-Lite v6 TopLevelSpec\ninterface ChartPayload {\n  spec: Record<string, unknown>;          // $schema: https://vega.github.io/schema/vega-lite/v6.json\n  rows: Record<string, unknown>[];\n}"
+  "interfaces": "type RuntimeId = 'builtin' | 'pi' | 'claude-code' | 'codex' | 'agy';\ntype AccessPolicy = 'ask' | 'allow' | 'deny';          // 读取项目以外文件：询问、默认同意、拒绝\ntype ThinkingLevel = 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'default';   // default = 跟随 CLI 默认\n\ninterface ModelChoice { id: string; name: string; reasoning: boolean }\n\ninterface DetectedRuntime {\n  id: RuntimeId;\n  version?: string;\n  path?: string;            // 登录 shell 解析出的真实二进制，不是 shell 函数\n  status: 'ready' | 'missing' | 'error';\n  supportedPolicies: AccessPolicy[];   // Codex 只有 ['allow']\n}\n\ninterface Session {\n  id: string;\n  label: string;\n  runtime: RuntimeId;\n  phase: 'idle' | 'running' | 'waiting-approval' | 'done' | 'failed';\n  updatedAt: string;\n}\n\ninterface ChatTurn {\n  question: string;\n  tools: { name: string; summary: string; status: 'running' | 'done' | 'failed' }[];\n  answer?: string;\n  artifact?: ArtifactSummary;\n  error?: { message: string; code?: string };\n}\n\ninterface ArtifactSummary {\n  id: string;\n  version: string;        // 如 v1、v2\n  title: string;          // 结论句标题\n  sourceFile: string;     // 如 orders-2026q3.csv\n  kpiCount: number;\n  chartCount: number;\n  hasTable: boolean;\n}\n\ninterface ArtifactDetail extends ArtifactSummary {\n  kpis: { label: string; value: string; delta?: { text: string; sentiment: 'good' | 'bad' | 'neutral' } }[];\n  charts: { title: string; note: string; payload: ChartPayload }[];\n  table?: {\n    title: string;\n    note: string;\n    columns: { key: string; label: string; numeric?: boolean }[];\n    rows: Record<string, unknown>[];\n  };\n}\n\ninterface ArtifactCardProps {\n  artifact: ArtifactSummary;\n  selected: boolean;\n  state: 'ready' | 'loading' | 'error' | 'disabled';\n  error?: string;\n  onSelect(id: string): void;\n  onRetry?(id: string): void;\n}\n\ninterface ArtifactPanelProps {\n  open: boolean;\n  fullscreen: boolean;\n  artifact: ArtifactDetail | null;\n  artifacts: ArtifactSummary[];\n  state: 'ready' | 'loading' | 'empty' | 'error';\n  onSelectArtifact(id: string): void;\n  onToggleFullscreen(): void;\n  onClose(): void;\n  onExportCsv(): void;\n  onRetry(): void;\n}\n\ninterface ChatEmptyProps {\n  importing: boolean;\n  error?: string;\n  onPickFile(): void;\n  onDropFiles(files: File[]): void;\n}\n\ninterface ComposerProps {\n  value: string;\n  ghostPrompt?: string;   // 输入为空时显示内联灰色推荐词；Tab / ArrowRight 补全\n  busy: boolean;\n  canSend: boolean;\n  onChange(value: string): void;\n  onAcceptGhost?(): void;\n  onSend(text: string): void;\n  onStop(): void;\n  onAttach(files: File[]): void;\n  attachments?: { id: string; name: string; size: string }[];\n  onRemoveAttachment?(id: string): void;\n}\n\n// 对应 app/src/renderer.jsx 的 decide(choice)：once = 允许一次，always = 始终允许所有操作，deny = 拒绝\ntype ApprovalDecision = 'once' | 'always' | 'deny';\ninterface ApprovalRequest { id: string; summary: string; path?: string }\n\n// 对应 app/src/catalog.mjs：A2UI v0.9 组件目录，图表是 Vega-Lite v6 TopLevelSpec\ninterface ChartPayload {\n  spec: Record<string, unknown>;          // $schema: https://vega.github.io/schema/vega-lite/v6.json\n  rows: Record<string, unknown>[];\n}",
+  "dark_screens": [
+    {
+      "name": "纯对话态（暗色）",
+      "file": "screens/chat-default-dark.html"
+    },
+    {
+      "name": "分屏态（暗色）",
+      "file": "screens/chat-split-dark.html"
+    }
+  ]
 }
