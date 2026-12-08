@@ -23,16 +23,16 @@ function sameToken(expected, header) {
 }
 
 // 每个 MCP 请求单独创建 Server（无状态），工具来自 createTools 的返回值。
-function serveTools({ tools }) {
+function serveTools({ tools, safeErrors = false }) {
   const server = new Server({ name: 'scenix', version: '1' }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: tools.map(({ name, description, parameters }) => ({ name, description, inputSchema: parameters })),
   }));
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     const tool = tools.find(candidate => candidate.name === params.name);
-    if (!tool) return toolError(`没有名为 ${params.name} 的工具。`);
+    if (!tool) return toolError(safeErrors ? '工具不可用。' : `没有名为 ${params.name} 的工具。`);
     const args = params.arguments ?? {};
-    if (!Value.Check(tool.parameters, args)) return toolError(describeInvalid(tool.parameters, args));
+    if (!Value.Check(tool.parameters, args)) return toolError(safeErrors ? '工具参数不正确。' : describeInvalid(tool.parameters, args));
     try {
       const { text, sample } = await tool.execute(args);
       const content = [{ type: 'text', text }];

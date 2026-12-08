@@ -15,6 +15,7 @@ import { createBuiltinOnboarding } from './builtin-onboarding.mjs';
 import { createCredentialStore } from './credential-store.mjs';
 import { startToolServer } from './mcp-server.mjs';
 import { openCliWorkspace } from './workspace-runtime.mjs';
+import { buildDashboardHandoff, locateHandoffLauncher } from './runtimes/codex-handoff.mjs';
 import { readLocalJson, writeLocalJson } from './local-json.mjs';
 import { canvasLayout, createCanvasStore, dashboardQuery, dashboardSnapshot } from './canvas-store.mjs';
 import { basicComponents, chartApi, coverageNote, dashboardId, dashboardTree, filterApi, makeCatalog, version } from './catalog.mjs';
@@ -72,7 +73,7 @@ function rowsCsv({ rows }) {
   return ['类别,数值', ...rows.map(({ label, value }) => `${csvCell(label)},${value}`)].join('\n') + '\n';
 }
 
-function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, getServer, publish, saveExport }) {
+function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, getServer, isolatedCodex, publish, saveExport }) {
   const csv = createCsvStore(project.folder);
   const home = app.getPath('userData');
   const canvas = createCanvasStore(join(home, project.folder ? `canvas-${project.id}.json` : 'canvas.json'));
@@ -81,6 +82,7 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
   let processor = new MessageProcessor([catalog]);
   const agents = new Map();
   let selection;
+  let pendingCodexHandoff = false;
   let activeTurn;
   let activeEntry;
   let a2uiRejected = false;
@@ -259,6 +261,9 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
         : binding?.engines ?? [];
       if (!models.some(model => model.id === value.model && model.levels.includes(value.effort))) throw new Error('请选择可用的模型和思考强度。');
       if (busy) throw new Error('请等待当前操作完成。');
+      if (selection?.id !== value.id) {
+        pendingCodexHandoff = Boolean(isolatedCodex && value.id === 'codex' && selection?.id === 'builtin');
+      }
       selection = { id: value.id, model: value.model, effort: value.effort };
       return selection;
     }
@@ -311,6 +316,17 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
       if (value.kind === 'action' && !processor.model.surfacesMap.has(value.action.surfaceId)) {
         throw new Error('这个面板已关闭。');
       }
+      if (value.kind === 'action' && pendingCodexHandoff) throw new Error('切换 Runtime 后请先从输入框继续。');
+      let handoff;
+      if (pendingCodexHandoff && history.turns.length) {
+        // Only forward a query proven to describe the current in-memory import.
+        // A restored/replaced source must not be identified by path alone.
+        const snapshot = latestId && artifactFor(latestId).snapshot;
+        const source = csv.source();
+        handoff = snapshot && source && snapshot.source === source && history.source === source
+          ? buildDashboardHandoff({ query: snapshot.query, columns: csv.describe().columns })
+          : { version: 1 };
+      }
 
       const phase = phase => publish({ type: 'phase', phase });
       activeEntry = { id: value.turnId, question: value.kind === 'prompt' ? value.text : '面板操作', answer: '' };
@@ -351,7 +367,8 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
             }
           } else {
             if (!agent) {
-              agent = openCliWorkspace({ binding: configured, project, profile: home, getServer, toolOptions, onText, requestRead });
+              agent = openCliWorkspace({ binding: configured, project, profile: home, getServer, toolOptions, onText, requestRead,
+                isolatedCodex: chosen.id === 'codex' ? isolatedCodex : undefined });
               agents.set(chosen.id, agent);
             }
           }
@@ -363,11 +380,12 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
             const last = agent.messages.at(-1);
             if (last?.role === 'assistant' && last.stopReason === 'error') throw new Error('模型未完成请求。请检查模型配置、登录和网络后重试。');
           } else {
-            await agent.prompt(prompt, chosen);
+            await agent.prompt(prompt, chosen, handoff);
           }
           // A normal stop does not mean the rejected render was recovered.
           if (a2uiRejected && !dashboardShownThisTurn) throw new Error('未能生成图表，请重试。');
         }, () => phase('queued'));
+        pendingCodexHandoff = false;
         phase('complete');
       } catch (error) {
         phase('failed');
@@ -440,8 +458,20 @@ app.whenReady().then(async () => {
   } });
   const discover = () => discoverRuntimes(unattended ? { directories: process.env.SCENIX_FIXTURE_CLI_DIR ? [process.env.SCENIX_FIXTURE_CLI_DIR] : [], cwd: profile } : undefined);
   const onboarding = await createOnboarding({ path: join(profile, 'onboarding.json'), credentials, builtin, discover });
-  const runtimeChoices = () => fixture ? [{ id: 'fixture', model: process.env.SCENIX_MODEL, effort: 'off' }] : onboarding.choices();
-  const getBinding = id => id === 'fixture' && fixture ? () => fixtureBinding ??= loadFixtureBinding() : onboarding.binding(id);
+  // The approval of a regular onboarding binding does not qualify it for
+  // handoff. This developer entry requires the separately isolated launcher;
+  // do not fall back to the normal Codex executable if it is unavailable.
+  const handoffAcceptance = !app.isPackaged && process.platform === 'linux' && process.arch === 'arm64' &&
+    process.env.SCENIX_CODEX_HANDOFF_ACCEPTANCE === '1';
+  const isolatedCodex = handoffAcceptance ? await locateHandoffLauncher(process.env.SCENIX_CODEX_HANDOFF_LAUNCHER,
+    process.env.SCENIX_CODEX_HANDOFF_LAUNCHER_SHA256) : undefined;
+  const codexAllowed = !handoffAcceptance || Boolean(isolatedCodex);
+  const runtimeChoices = () => fixture ? [{ id: 'fixture', model: process.env.SCENIX_MODEL, effort: 'off' }] :
+    onboarding.choices().filter(item => item.id !== 'codex' || codexAllowed);
+  const getBinding = id => {
+    if (id === 'codex' && !codexAllowed) return undefined;
+    return id === 'fixture' && fixture ? () => fixtureBinding ??= loadFixtureBinding() : onboarding.binding(id);
+  };
 
   function send(event) {
     if (!window.isDestroyed()) window.webContents.send('scenix:event', event);
@@ -450,7 +480,7 @@ app.whenReady().then(async () => {
   function addProject(project) {
     if (projects.has(project.id)) return { id: project.id, label: project.label };
     const workspace = createWorkspace({
-      project, queue, getBinding, runtimeChoices, builtin, getServer,
+      project, queue, getBinding, runtimeChoices, builtin, getServer, isolatedCodex,
       async saveExport(contents) {
         const { canceled, filePath } = await dialog.showSaveDialog(window, {
           title: '导出 CSV', defaultPath: join(project.folder ?? '', 'scenix-dashboard.csv'),
