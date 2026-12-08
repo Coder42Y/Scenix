@@ -92,12 +92,13 @@ export async function createOnboarding({ path, credentials, builtin, discover })
     candidate = undefined;
   }
 
-  const canRepairBuiltin = () => Boolean(settings && credentialRecovery && !available.has('builtin') &&
-    settings.account && settings.runtimes.some(item => item.id === 'builtin'));
+  const canRepairBuiltin = () => Boolean(settings && !available.has('builtin') &&
+    settings.runtimes.some(item => item.id === 'builtin'));
   const restored = restore();
   const view = async () => {
     await restored;
-    return { ready: Boolean(settings), repair, ...(credentialRecovery && { credentialRecovery }), choices: [...available.values()].map(({ id, model, effort }) => ({ id, model, effort })) };
+    return { ready: Boolean(settings), repair, ...(canRepairBuiltin() && { builtinRepair: true }),
+      ...(credentialRecovery && { credentialRecovery }), choices: [...available.values()].map(({ id, model, effort }) => ({ id, model, effort })) };
   };
   return {
     status: view,
@@ -171,7 +172,6 @@ export async function createOnboarding({ path, credentials, builtin, discover })
         try {
           if (account && credentialRecovery) {
             await credentials.recover(account.ref, accountCandidate.credential, saveSettings);
-            credentialRecovery = false;
           } else {
             if (account) {
               await credentials.modify(account.ref, async () => accountCandidate.credential);
@@ -182,6 +182,7 @@ export async function createOnboarding({ path, credentials, builtin, discover })
           settings = config;
           available = new Map(runtimes.filter(item => next.has(item.id)).map(item => [item.id, next.get(item.id)]));
           repair = false;
+          credentialRecovery = false;
         } catch (failure) {
           if (savedCredential) await credentials.delete(account.ref).catch(() => {});
           if (failure instanceof CredentialUnreadableError) {

@@ -67,9 +67,9 @@ export function Startup({ children }) {
     window.scenix.onboardingStatus().then(setStatus, () => setError(true));
   };
   useEffect(load, []);
-  if (status?.ready) return <BuiltinRecovery.Provider value={status.credentialRecovery ? () => setRecovering(true) : null}>
+  if (status?.ready) return <BuiltinRecovery.Provider value={status.builtinRepair ? () => setRecovering(true) : null}>
     {children}
-    {recovering && <Onboarding restoreBuiltin initialRecovery onExit={() => setRecovering(false)} onReady={next => {
+    {recovering && <Onboarding restoreBuiltin initialRecovery={status.credentialRecovery} onExit={() => setRecovering(false)} onReady={next => {
       setStatus(next);
       setRecovering(false);
     }} />}
