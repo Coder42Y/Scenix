@@ -53,10 +53,19 @@ npm start
 
 ### Apple Silicon CI 候选构建
 
-[Scenix macOS candidate](../.github/workflows/macos-candidate.yml) 在面向 `dev` 或 `main`、且修改该工作流文件的 PR 上自动运行。PR 检查只验证 Apple Silicon runner、安装依赖并构建 renderer，不打包、测试或上传 DMG。
+[Scenix macOS candidate](../.github/workflows/macos-candidate.yml) 对目标为 `dev` 或 `main` 的 PR，以及这两个分支的 push，运行 **macOS ARM64 non-packaging checks**。PR 检查的是精确 PR head，不是 GitHub 临时 merge ref；push 检查的是 push SHA。工作流先核对 checkout SHA，在 job summary 记下 commit 和 tree，再运行门槛测试、构建 renderer 并运行 `npm run test:non-electron`（需要 uv）。本地可在仓库根目录执行 `node --test .github/scripts/candidate-gate.test.mjs`，不触发候选构建。
 
-手动候选构建只允许选择 `dev` 或 `main`。须先确认 SCEN-12 验收已通过，再将 `acceptance_complete` 设为 `true`，并将 `expected_sha` 填为已获准候选的完整 40 位 commit SHA；它必须与所选分支本次运行的 SHA 完全一致。
+这项检查不运行 Electron、不打包或上传 DMG，不等同于必需检查已配置。SCEN-36 冻结 `main` base、`dev` head 和拟合入树后，Reviewer 须核对同 SHA 的 job summary、另查拟合入树和获准 sandbox 下的 Electron／真实模型回归。人工 Mac 实机豁免不代替这些检查，也不代替 runner 冒烟。
 
-从获准的候选归档接收方取得原生 age 公共接收者（格式为 `age1...`），填入必填项 `artifact_recipient`。私钥不得提交到仓库、填入该字段或用于工作流。
+1. **Reviewer** 完成 SCEN-12 前置核对；维护者通过受保护 PR 将 Scenix 的 `dev` 合入 `main`。仓库所有者核对最终 `main` commit、经审 tree、合入的 workflow、同版本检查和回归，并向获准的归档接收方核对原生 age **公共**接收者的完整值。
+2. **仓库所有者** 在该已合入 PR 上新建一条普通评论。正文按下面四行填写，不含代码围栏；建议合入后至少等一秒再贴。评论会公开；只放已获准公开的接收者，不放私钥或凭据。需要修正或撤回时删掉旧批准；修正后另发一条新批准，不编辑原评论。
 
-手动运行会打包并冒烟测试 DMG，上传经 age 加密的 `.dmg.age`、校验和及 commit SHA 作为内部候选归档；不会上传明文 DMG，也不属于对外发布。
+   ```text
+   SCEN-12 APPROVED
+   commit <完整 main commit SHA>
+   tree <完整 Git tree SHA>
+   recipient <获准公开的 age1 接收者>
+   ```
+
+3. **Release Manager** 在 `main` 选择候选 workflow，填写 `expected_sha`、`release_pr`（PR 编号）、`approval_comment`（评论链接 `#issuecomment-` 后的数字）。打包之前，门槛通过 GitHub 公共 API 核对实际合入记录、实时 `main` tip、未编辑的 owner 批准及 checkout commit/tree；加密只用该评论批准的接收者。查不到证据或 API 限流时停止，不改用自报布尔值或接收者。`main` 已移动时重新核对候选，不重跑旧 SHA。
+4. **Release Manager** 核对本次 Apple Silicon runner 的构建及安装冒烟，再记录 run URL、commit、tree、时间、明文 DMG 的 SHA-256 和密文 SHA-256。只上传 `.dmg.age` 与校验/元数据，不上传明文 DMG、不打 tag、不发 GitHub Release。公开仓库不把 artifact 访问权限当作保密措施；私钥留在获准接收侧。
