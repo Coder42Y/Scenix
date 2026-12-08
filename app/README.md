@@ -41,4 +41,6 @@ CSV 描述工具默认给当轮请求附加最多 3 行样本。升级后，各�
 
 手动候选构建只允许选择 `dev` 或 `main`。须先确认 SCEN-12 验收已通过，再将 `acceptance_complete` 设为 `true`，并将 `expected_sha` 填为已获准候选的完整 40 位 commit SHA；它必须与所选分支本次运行的 SHA 完全一致。
 
+从获准的候选归档接收方取得原生 age 公共接收者（格式为 `age1...`），填入必填项 `artifact_recipient`。私钥不得提交到仓库、填入该字段或用于工作流。
+
 手动运行会打包并冒烟测试 DMG，上传经 age 加密的 `.dmg.age`、校验和及 commit SHA 作为内部候选归档；不会上传明文 DMG，也不属于对外发布。
