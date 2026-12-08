@@ -258,8 +258,11 @@ async function createOrderChart(page, csv) {
   await page.getByRole('status').waitFor({ state: 'hidden', timeout: 8000 });
 }
 
-for (const [rejectionType, retry] of [['Chart', false], ['Chart', true], ['missing messages', false], ['missing messages', true]]) {
-  test(`A2UI ${rejectionType} rejection ${retry ? 'allows dashboard recovery' : 'shows a retry hint without a dashboard'}`, { timeout: 35000 }, async t => {
+const a2uiRejectionCases = ['Chart', 'missing messages'].flatMap(type =>
+  ['none', 'dashboard', 'card'].map(recovery => [type, recovery]));
+for (const [rejectionType, recovery] of a2uiRejectionCases) {
+  const outcome = recovery === 'none' ? 'shows a retry hint without a dashboard' : `allows ${recovery} recovery`;
+  test(`A2UI ${rejectionType} rejection ${outcome}`, { timeout: 35000 }, async t => {
     const rig = await setup(t, async (response, messages) => {
       const last = messages.at(-1);
       if (last.role === 'user') {
@@ -271,10 +274,11 @@ for (const [rejectionType, retry] of [['Chart', false], ['Chart', true], ['missi
           ] } },
         ] }));
       }
-      if (retry && last.tool_call_id === 'invalid_chart') {
-        return respond(response, tool('correct_dashboard', 'csv_dashboard', {
+      if (last.tool_call_id === 'invalid_chart') {
+        if (recovery === 'dashboard') return respond(response, tool('correct_dashboard', 'csv_dashboard', {
           title: '按月统计订单', dimension: 'month', metric: 'orders',
         }));
+        if (recovery === 'card') return respond(response, fixture([{ role: 'user', content: '生成订单摘要卡片' }]));
       }
       respond(response, undefined, '已完成。');
     });
@@ -285,12 +289,12 @@ for (const [rejectionType, retry] of [['Chart', false], ['Chart', true], ['missi
     await page.getByLabel('导入 CSV').setInputFiles(csv);
     await page.getByText('orders.csv', { exact: true }).waitFor({ timeout: 8000 });
     const input = chat.getByRole('textbox', { name: '问题' });
-    await input.fill('按月统计订单总数，生成图表');
+    await input.fill(recovery === 'card' ? '生成订单摘要卡片' : '按月统计订单总数，生成图表');
     await input.press('Enter');
     await chat.getByText('已完成。', { exact: true }).waitFor({ timeout: 8000 });
     await chat.getByRole('status').waitFor({ state: 'hidden', timeout: 8000 });
 
-    assert.equal(rig.requests.length, retry ? 3 : 2);
+    assert.equal(rig.requests.length, recovery === 'none' ? 2 : 3);
     const rejection = rig.requests[1].at(-1);
     assert.equal(rejection.tool_call_id, 'invalid_chart');
     assert.match(JSON.stringify(rejection.content), rejectionType === 'missing messages'
@@ -298,7 +302,7 @@ for (const [rejectionType, retry] of [['Chart', false], ['Chart', true], ['missi
     assert.equal(await page.locator('[data-surface-id="rejected-chart"]').count(), 0);
     const dashboard = chat.locator('[data-surface-id="csv-dashboard"]');
     const alert = chat.getByRole('alert');
-    if (!retry) {
+    if (recovery === 'none') {
       assert.equal(await dashboard.count(), 0);
       assert.equal(await chat.locator('[data-chart] svg').count(), 0);
       assert.equal(await alert.isVisible(), true, 'expected a visible alert after the model stopped');
@@ -308,11 +312,16 @@ for (const [rejectionType, retry] of [['Chart', false], ['Chart', true], ['missi
       await chat.getByText('这次只回复文字。', { exact: true }).waitFor({ timeout: 8000 });
       await chat.getByRole('status').waitFor({ state: 'hidden', timeout: 8000 });
       assert.equal(await alert.count(), 0);
-    } else {
+    } else if (recovery === 'dashboard') {
       const plot = dashboard.locator('[data-chart] svg');
       await plot.locator('[aria-label="month: 1; 数值: 30"]').waitFor({ timeout: 8000 });
       await plot.locator('[aria-label="month: 2; 数值: 7"]').waitFor({ timeout: 8000 });
       assert.equal(await alert.count(), 0);
+    } else {
+      assert.equal(rig.requests[2].at(-1).tool_call_id, 'create_card');
+      await chat.locator('[data-surface-id="card"]').getByText('原始标题', { exact: true }).waitFor({ timeout: 8000 });
+      assert.equal(await dashboard.count(), 0);
+      assert.equal(await alert.count(), 0, 'a successful A2UI retry should clear the error');
     }
   });
 }

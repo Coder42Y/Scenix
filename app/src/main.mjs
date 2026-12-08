@@ -124,6 +124,8 @@ function createWorkspace({ project, queue, getModel, publish }) {
     }
     history.surfaces.push({ turnId: activeTurn, messages });
     publish({ type: 'surface', turnId: activeTurn, messages });
+    // Clear an earlier rejection only after a nonempty retry actually renders.
+    if (messages.length > 0) a2uiRejected = false;
   }
 
   function renderDashboard(next, { dataOnly = false } = {}) {
@@ -284,7 +286,7 @@ function createWorkspace({ project, queue, getModel, publish }) {
           await agent.prompt(prompt);
           const last = agent.messages.at(-1);
           if (last?.role === 'assistant' && last.stopReason === 'error') throw new Error(last.errorMessage);
-          // Pi returns tool errors to the model; a normal stop does not mean a chart was produced.
+          // A normal stop does not mean the rejected render was recovered.
           if (a2uiRejected && !dashboardShownThisTurn) throw new Error('未能生成图表，请重试。');
         }, () => phase('queued'));
         phase('complete');
