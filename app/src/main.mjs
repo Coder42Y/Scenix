@@ -73,6 +73,8 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
   let selection;
   let activeTurn;
   let activeEntry;
+  let a2uiRejected = false;
+  let dashboardShownThisTurn = false;
   let panel;
   let busy = false;
   const historyPath = join(home, `workspace-${project.id}.json`);
@@ -129,6 +131,8 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
     }
     history.surfaces.push({ turnId: activeTurn, messages });
     publish({ type: 'surface', turnId: activeTurn, messages });
+    // Clear an earlier rejection only after a nonempty retry actually renders.
+    if (messages.length > 0) a2uiRejected = false;
   }
 
   function renderDashboard(next, { dataOnly = false } = {}) {
@@ -151,6 +155,7 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
       tree: dashboardTree(query, options, query.title),
       dataModel: { rows, selection: null, note: coverageNote(query, rows.length, total) },
     });
+    dashboardShownThisTurn = true;
     return rows.length;
   }
 
@@ -302,8 +307,7 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
               agent = await openAgent({
                 cwd: project.folder ?? home, binding, sessionPath, ...toolOptions,
                 requestRead, onText,
-                onPayload: payload => publish({ type: 'provider-payload', turnId: activeTurn, payload }),
-                onResponse: status => publish({ type: 'provider-response', status }),
+                onA2uiRejected: () => { a2uiRejected = true; },
               });
               agents.set(chosen.id, agent);
             }
@@ -317,7 +321,6 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
               agent = openCliWorkspace({ binding: configured, project, profile: home, getServer, toolOptions, onText, requestRead });
               agents.set(chosen.id, agent);
             }
-            publish({ type: 'provider-unavailable' });
           }
           const prompt = value.kind === 'prompt'
             ? value.text
@@ -329,6 +332,8 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
           } else {
             await agent.prompt(prompt, chosen);
           }
+          // A normal stop does not mean the rejected render was recovered.
+          if (a2uiRejected && !dashboardShownThisTurn) throw new Error('未能生成图表，请重试。');
         }, () => phase('queued'));
         phase('complete');
       } catch (error) {
@@ -341,6 +346,8 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
       busy = false;
       activeTurn = undefined;
       activeEntry = undefined;
+      a2uiRejected = false;
+      dashboardShownThisTurn = false;
     }
   }
 

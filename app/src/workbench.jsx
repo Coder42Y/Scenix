@@ -74,7 +74,7 @@ export function RuntimeControl({ options, busy, onChange, onRecoverBuiltin }) {
           }}>恢复 Scenix 内置</button>}
           {selected && choice ? <>
             <div className="runtime-current">
-              <div><strong>{label}</strong><span>当前使用</span></div><Icon name="check" />
+              <strong>{label}</strong><Icon name="check" />
               <small>{model?.label ?? selected.model} · 思考：{effortLabel[selected.effort]}</small>
             </div>
             {choice.models.length > 0 && <div className="runtime-selectors">
@@ -108,35 +108,5 @@ export function DataPicker({ label, children, accept, disabled, onPick }) {
         event.target.value = '';
       }} />
     </label>
-  );
-}
-
-export function PrivacyInspector({ id, close, samples, updateSamples, sampleError, busy, restored, request, unavailable }) {
-  const state = unavailable ? 'unavailable' : request?.failed || request?.status >= 400 ? 'error'
-    : !request ? 'empty' : request.status === null ? 'loading' : 'ready';
-  return (
-    <aside id={id} className="request-inspector" aria-label="已发给模型的内容">
-      <header className="panel-heading">
-        <h2>已发给模型的内容</h2>
-        <button className="secondary" type="button" onClick={close}>收起</button>
-      </header>
-      <div>
-        <label className="sample-setting">
-          <input type="checkbox" checked={samples} disabled={busy || !restored}
-            aria-describedby={sampleError ? `${id}-sample-error` : undefined}
-            onChange={event => updateSamples(event.target.checked)} />
-          发送少量样本行
-        </label>
-        {sampleError && <p id={`${id}-sample-error`} className="sample-error" role="alert">{sampleError}</p>}
-      </div>
-      <p className={`inspector-note ${state === 'error' ? 'error-text' : ''}`} aria-live="polite">
-        {state === 'unavailable' ? '本次使用本机 CLI。Scenix 无法查看 CLI 发给模型的完整请求。'
-          : state === 'empty' ? '本次打开应用后暂无模型请求'
-          : state === 'loading' ? '等待服务返回'
-          : request.status !== null ? `最近一条请求 · HTTP ${request.status}` : '未收到模型服务响应'}
-      </p>
-      <textarea aria-label="请求内容" spellCheck={false} readOnly value={request?.body ?? ''}
-        placeholder="发出第一个问题后，这里会显示请求体。" />
-    </aside>
   );
 }

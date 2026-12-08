@@ -1,0 +1,90 @@
+name: Scenix macOS candidate
+
+on:
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - '.github/workflows/macos-candidate.yml'
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: 'Full SHA of the approved candidate (must match the selected ref)'
+        required: true
+        type: string
+      acceptance_complete:
+        description: 'SCEN-12 acceptance gates have been met'
+        required: true
+        default: false
+        type: boolean
+      artifact_recipient:
+        description: 'Native age public recipient (age1...), never a private key'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  macos-arm64:
+    runs-on: macos-15
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Verify runner
+        run: test "$(uname -sm)" = 'Darwin arm64'
+      - name: Verify dispatch inputs
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          ACCEPTANCE_COMPLETE: ${{ inputs.acceptance_complete }}
+          ARTIFACT_RECIPIENT: ${{ inputs.artifact_recipient }}
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/dev || "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$ACCEPTANCE_COMPLETE" == true ]]
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$EXPECTED_SHA" == "$GITHUB_SHA" ]]
+          [[ "$ARTIFACT_RECIPIENT" =~ ^age1[0-9a-z]{58}$ ]]
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff # v6
+        with:
+          version: '0.13.13'
+          enable-cache: false
+      - name: Install dependencies and build renderer
+        working-directory: app
+        run: |
+          test "$(node -p process.arch)" = arm64
+          npm ci
+          npm run build:renderer
+      - name: Build and smoke test candidate DMG
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: app
+        run: |
+          npm run package:macos
+          npm run test:macos
+      - name: Encrypt internal candidate for archiving
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: app
+        env:
+          ARTIFACT_RECIPIENT: ${{ inputs.artifact_recipient }}
+        run: |
+          command -v age >/dev/null || brew install age
+          version="$(node -p "require('./package.json').version")"
+          dmg="Scenix-$version-macOS-arm64.dmg"
+          mkdir -p candidate
+          (cd out && shasum -a 256 "$dmg") > candidate/DMG.sha256
+          printf '%s\n' "$GITHUB_SHA" > candidate/commit.txt
+          age --recipient "$ARTIFACT_RECIPIENT" --output "candidate/$dmg.age" "out/$dmg"
+          (cd candidate && shasum -a 256 "$dmg.age" > encrypted.sha256)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: scenix-macos-arm64-candidate-${{ github.sha }}
+          path: app/candidate/
+          if-no-files-found: error
+          retention-days: 7

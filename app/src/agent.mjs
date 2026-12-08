@@ -36,7 +36,7 @@ export async function loadFixtureBinding() {
 
 export async function openAgent({
   cwd, binding, sessionPath, csv, render, dashboard, exportDashboard, sampleEnabled, onText, onPayload, onResponse,
-  requestRead,
+  requestRead, onA2uiRejected,
 }) {
   const { agentDir, modelRuntime, model, thinkingLevel = 'off', diskAccess } = binding;
   const currentSamples = new Map();
@@ -67,13 +67,13 @@ export async function openAgent({
         toolset.endTurn();
       });
       pi.on('before_provider_request', event => {
-        // Only the request body is exposed; remove auth-shaped fields defensively.
+        if (!onPayload) return;
         const redacted = JSON.stringify(event.payload, (key, value) =>
           /^(?:authorization|headers|(?:api|x-api)[_-]?key|(?:access|refresh|bearer)[_-]?token|password)$/i.test(key) ? '[已隐藏]' : value, 2);
         onPayload(redacted ?? '');
       });
       pi.on('after_provider_response', event => {
-        onResponse(event.status);
+        onResponse?.(event.status);
       });
       for (const tool of toolset.tools) {
         pi.registerTool({
@@ -116,6 +116,10 @@ export async function openAgent({
     }
     if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
       onText(event.assistantMessageEvent.delta);
+    }
+    // Pi also emits this result when argument validation rejects a call before execute().
+    if (event.type === 'tool_execution_end' && event.toolName === 'a2ui_render' && event.isError) {
+      onA2uiRejected?.();
     }
   });
   return session;

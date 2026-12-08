@@ -27,6 +27,8 @@
 | 20 | 会话模型（修正） | **单一 agent runtime（Pi）+ 多 session 并行进 MVP**：不同项目/工作文件夹的会话可同时运行、互不阻塞，可回看与切换。❌ 多 agent 协作 / 编排不在产品范围内 |
 | 21 | 后台 session 提醒 | 侧栏状态徽标（运行 / 等审批 / 完成 / 报错）+ 系统通知；后台审批请求暂停该 session 等用户确认，**永不因在后台而自动放行** |
 
+SCEN-33 于 2026-12-07 按[工作台设计](../design/shell/DESIGN.md)移除第 17 条中的面板及开关。已保存的项目样本分享偏好继续生效。
+
 ## Pi 核实结果（2026-11-25）
 - 集成方式：SDK（进程内，首选）/ RPC（子进程 JSONL）。来源：[README](https://raw.githubusercontent.com/earendil-works/pi/HEAD/README.md)
 - 自定义工具走 **extension**，**无官方 MCP** → A2UI 的 `a2ui_render` 与数据 runtime 工具应写成 Pi extension 工具，不走 MCP server。

@@ -111,8 +111,6 @@ async function runCase(binding, testCase) {
       sessionPath: join(directory, 'session.jsonl'),
       ...handlers,
       onText: () => {},
-      onPayload: () => {},
-      onResponse: () => {},
     });
     await session.prompt(testCase.prompt);
     for (const message of session.messages) {
