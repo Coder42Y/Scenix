@@ -708,3 +708,43 @@ test('an Excel workbook imports through the window like a CSV', { timeout: 40000
   await page.getByText('sales.xlsx', { exact: true }).waitFor({ timeout: 10000 });
   assert.equal(rig.requests.length, 0);
 });
+
+test('a corrupt XLSX shows a readable error and preserves the previous import until retry', { timeout: 40000 }, async t => {
+  const rig = await setup(t, async response => {
+    response.writeHead(503).end();
+  });
+  t.after(() => {
+    assert.equal(rig.requests.length, 0, 'Excel imports should not contact the model');
+    t.diagnostic('Loopback model requests: 0');
+  });
+
+  const sales = fileURLToPath(new URL('./fixtures/sales.xlsx', import.meta.url));
+  const corrupt = join(rig.profile, 'corrupt.xlsx');
+  const retry = join(rig.profile, 'sales-retry.xlsx');
+  await writeFile(corrupt, 'This is a plain text file.');
+  await writeFile(retry, await readFile(sales));
+
+  const page = await (await rig.launch()).firstWindow();
+  const workbench = page.getByRole('main', { name: '工作台' });
+  const picker = workbench.getByLabel('导入 CSV');
+  const originalSource = workbench.getByText('sales.xlsx', { exact: true });
+  const rowCount = workbench.getByText('4 行 · 本地数据', { exact: true });
+  const alert = workbench.getByRole('alert');
+
+  await picker.setInputFiles(sales);
+  await originalSource.waitFor({ timeout: 10000 });
+  assert.equal(await rowCount.isVisible(), true);
+
+  await picker.setInputFiles(corrupt);
+  await alert.waitFor({ timeout: 10000 });
+  assert.equal(await originalSource.isVisible(), true);
+  assert.equal(await rowCount.isVisible(), true);
+  const message = await alert.innerText();
+  assert.doesNotMatch(message, /Traceback|BadZipFile|[/\\]/i);
+  assert.match(message, /无法读取.*Excel.*另存为.*\.xlsx/);
+
+  await picker.setInputFiles(retry);
+  await workbench.getByText('sales-retry.xlsx', { exact: true }).waitFor({ timeout: 10000 });
+  assert.equal(await rowCount.isVisible(), true);
+  assert.equal(await alert.count(), 0);
+});
