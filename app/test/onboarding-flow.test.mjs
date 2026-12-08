@@ -26,14 +26,16 @@ async function setup(t) {
   });
   return {
     profile, close,
-    async window() {
+    async window({ width, height } = {}) {
       instance = await electron.launch({
         cwd: appDir,
         args: [appDir, `--user-data-dir=${join(profile, 'electron')}`],
         env: { ...process.env, SCENIX_PROVIDER: 'fixture', SCENIX_MODEL: 'fixture', SCENIX_UNATTENDED_TEST: '1', SCENIX_FIXTURE_CLI_DIR: profile },
         timeout: 15000,
       });
-      return instance.firstWindow();
+      const page = await instance.firstWindow();
+      if (width && height) await page.setViewportSize({ width, height });
+      return page;
     },
   };
 }
@@ -69,9 +71,15 @@ else {
   assert.equal(await page.getByRole('checkbox', { name: /Claude Code/ }).isChecked(), true);
   await page.getByRole('button', { name: '下一步' }).click();
   await page.getByRole('heading', { name: '模型和思考强度' }).waitFor();
+  const disabledEffort = page.getByRole('radio', { name: '极高', exact: true });
+  assert.equal(await disabledEffort.isDisabled(), true);
+  assert.equal(await disabledEffort.evaluate(input => getComputedStyle(input).cursor), 'not-allowed');
   await page.getByRole('radio', { name: '高', exact: true }).check();
   await page.getByRole('button', { name: '下一步' }).click();
+  await page.setViewportSize({ width: 430, height: 580 });
   assert.equal(await page.getByRole('radio', { name: /^询问/ }).isChecked(), true);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth), true);
+  await page.setViewportSize({ width: 1280, height: 790 });
   await page.getByRole('button', { name: '完成设置' }).click();
   await send(page, '第一条消息');
   await page.getByText('由本机 Runtime 返回', { exact: true }).first().waitFor();
@@ -128,13 +136,63 @@ else {
     .getByText('由本机 Runtime 返回', { exact: true }).waitFor();
 });
 
+test('C onboarding renders prototype marks and local type without enabling unavailable runtimes', { timeout: 30000 }, async t => {
+  const rig = await setup(t);
+  for (const [name, version] of [['claude', '2.1.312 (Claude Code)'], ['codex', 'codex-cli 0.173.0'], ['agy', '1.5.24'], ['pi', '1.7.0']]) {
+    await writeFile(join(rig.profile, name), `#!${process.execPath}\nif (process.argv.includes('--version')) console.log(${JSON.stringify(version)});\nelse if (process.argv.includes('auth')) console.log('{"loggedIn":false}');`, { mode: 0o700 });
+  }
+  const page = await rig.window({ width: 430, height: 580 });
+  await page.getByRole('button', { name: '重新检测' }).waitFor();
+  await page.getByText(/2\.1\.312.*尚未登录/).waitFor();
+  const tiles = page.locator('.ob-tiles .ob-tile');
+  assert.equal(await tiles.locator('.ob-badge > .ob-icon[aria-hidden="true"]').count(), 5);
+  assert.equal(await tiles.locator('.ob-mark > .ob-icon').count(), 5);
+  const icons = await tiles.locator('.ob-badge .ob-icon').evaluateAll(async nodes => Promise.all(nodes.map(async node => {
+    const { backgroundImage, maskImage } = getComputedStyle(node);
+    const url = (backgroundImage === 'none' ? maskImage : backgroundImage).match(/^url\("(.+)"\)$/)?.[1];
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return new URL(url).pathname.split('/').at(-1);
+  })));
+  assert.deepEqual(icons.map(name => name.split('-')[0]), ['claude', 'codex', 'antigravity', 'pi', 'plug']);
+  await page.evaluate(() => document.fonts.ready);
+  const typography = await page.evaluate(() => ({
+    sans: getComputedStyle(document.querySelector('.ob-card h1')).fontFamily,
+    mono: getComputedStyle(document.querySelector('.ob-version')).fontFamily,
+    faces: Array.from(document.fonts).filter(face => face.status === 'loaded').map(face => face.family),
+    width: window.innerWidth,
+    clientWidth: document.documentElement.clientWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+  }));
+  assert.match(typography.sans, /^Geist\b/);
+  assert.match(typography.mono, /^"JetBrains Mono"/);
+  assert.ok(typography.faces.includes('Geist'));
+  assert.ok(typography.faces.includes('JetBrains Mono'));
+  assert.equal(typography.width, 430);
+  assert.equal(typography.scrollWidth, typography.clientWidth);
+  for (const name of ['Claude Code', 'Codex', 'AGY', 'Pi']) {
+    const input = page.getByRole('checkbox', { name: new RegExp(`^${name}\\b`) });
+    assert.equal(await input.isDisabled(), true);
+    assert.equal(await input.isChecked(), false);
+  }
+  const builtin = page.getByRole('checkbox', { name: /^Scenix 内置/ });
+  assert.equal(await builtin.isChecked(), true);
+  await builtin.uncheck();
+  assert.equal(await page.getByRole('button', { name: '下一步' }).isDisabled(), true);
+});
+
 test('C onboarding exposes the built-in account fallback when no local CLI is usable', { timeout: 30000 }, async t => {
   const rig = await setup(t);
-  const page = await rig.window();
+  const page = await rig.window({ width: 430, height: 580 });
   await page.getByRole('heading', { name: '选择 Runtime' }).waitFor();
   await page.getByRole('button', { name: '下一步' }).click();
   await page.getByRole('heading', { name: '登录模型账号' }).waitFor();
-  assert.equal(await page.getByRole('button', { name: '下一步' }).isDisabled(), true);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth), true);
+  const next = page.getByRole('button', { name: '下一步' });
+  assert.equal(await next.isDisabled(), true);
+  await page.getByText('其他订阅', { exact: true }).click();
+  assert.equal(await page.getByRole('button', { name: /GitHub Copilot.*暂未接入/ }).isDisabled(), true);
   await page.getByRole('button', { name: '用 ChatGPT 账号登录' }).click();
   await page.getByRole('alert').filter({ hasText: '替身环境不允许认证真实账号' }).waitFor();
   assert.equal(await page.getByRole('button', { name: '下一步' }).isDisabled(), true);
