@@ -61,6 +61,17 @@ export async function locateHandoffLauncher(path, sha256) {
   } catch { return undefined; }
 }
 
+export async function resolveCodexPolicy({ isPackaged, platform, arch, env }) {
+  // Candidate packages must not even probe the local Codex executable.
+  if (isPackaged) return { codexAllowed: false };
+  if (platform !== 'linux' || arch !== 'arm64' || env.SCENIX_CODEX_HANDOFF_ACCEPTANCE !== '1') {
+    return { codexAllowed: true };
+  }
+  // Handoff acceptance must never fall back to the ordinary CLI adapter.
+  const isolatedCodex = await locateHandoffLauncher(env.SCENIX_CODEX_HANDOFF_LAUNCHER, env.SCENIX_CODEX_HANDOFF_LAUNCHER_SHA256);
+  return isolatedCodex ? { codexAllowed: true, isolatedCodex } : { codexAllowed: false };
+}
+
 const summaryParameters = Type.Object({
   goal: Type.Literal('continue-analysis'),
   completed: Type.Union([Type.Literal('updated-canvas'), Type.Literal('no-verified-result')]),

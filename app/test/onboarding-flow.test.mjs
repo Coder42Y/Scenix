@@ -28,11 +28,13 @@ async function setup(t) {
   return {
     profile, close,
     get app() { return instance; },
-    async window({ width, height } = {}) {
+    async window({ width, height, missingHandoffLauncher = false } = {}) {
       instance = await electron.launch({
         cwd: appDir,
         args: [appDir, `--user-data-dir=${join(profile, 'electron')}`],
-        env: { ...process.env, SCENIX_PROVIDER: 'fixture', SCENIX_MODEL: 'fixture', SCENIX_UNATTENDED_TEST: '1', SCENIX_FIXTURE_CLI_DIR: profile },
+        env: { ...process.env, SCENIX_PROVIDER: 'fixture', SCENIX_MODEL: 'fixture', SCENIX_UNATTENDED_TEST: '1', SCENIX_FIXTURE_CLI_DIR: profile,
+          ...(missingHandoffLauncher && { SCENIX_CODEX_HANDOFF_ACCEPTANCE: '1', SCENIX_CODEX_HANDOFF_LAUNCHER: '', SCENIX_CODEX_HANDOFF_LAUNCHER_SHA256: '' }),
+        },
         timeout: 15000,
       });
       const page = await instance.firstWindow();
@@ -46,6 +48,42 @@ async function send(page, question) {
   await page.getByRole('textbox', { name: '问题' }).fill(question);
   await page.getByRole('button', { name: '发送', exact: true }).click();
 }
+
+test('Electron rejects discovery and selection of saved Codex when the source opt-in has no launcher', {
+  skip: process.platform !== 'linux' || process.arch !== 'arm64', timeout: 20000,
+}, async t => {
+  const rig = await setup(t);
+  const userData = join(rig.profile, 'electron');
+  await mkdir(userData);
+  const codex = { id: 'codex', model: 'default', effort: 'default' };
+  const claude = { ...codex, id: 'claude-code' };
+  const config = JSON.stringify({ format: 1, diskAccess: 'ask', runtimes: [codex, claude] });
+  const settings = join(userData, 'onboarding.json');
+  const marker = join(rig.profile, 'codex-started');
+  await writeFile(settings, config);
+  await writeFile(join(rig.profile, 'claude'), `#!/bin/sh
+case "$1" in
+  --version) echo '2.1.312';;
+  auth) echo '{"loggedIn":true}';;
+  -p) echo '{"type":"result","result":"Claude fixture replied"}';;
+esac`, { mode: 0o700 });
+  await writeFile(join(rig.profile, 'codex'), `#!${process.execPath}
+require('node:fs').writeFileSync(${JSON.stringify(marker)}, process.argv[2]);
+if (process.argv[2] === '--version') console.log('codex-cli 0.173.0');
+else console.log('Logged in using ChatGPT');`, { mode: 0o700 });
+  const page = await rig.window({ missingHandoffLauncher: true });
+  const status = await page.evaluate(() => window.scenix.onboardingStatus());
+  assert.deepEqual(status.choices, [claude]);
+  assert.ok(!(await page.evaluate(() => window.scenix.discoverRuntimes())).some(item => item.id === 'codex'));
+  const options = await page.evaluate(() => window.scenix.request('local', { kind: 'runtime-options' }));
+  assert.deepEqual(options.selection, claude);
+  assert.deepEqual(options.choices.map(({ id }) => id), ['claude-code']);
+  await assert.rejects(page.evaluate(choice => window.scenix.request('local', { kind: 'runtime-choice', ...choice }), codex), /请选择已配置/);
+  await send(page, '继续');
+  await page.getByText('Claude fixture replied', { exact: true }).waitFor({ timeout: 5000 });
+  await assert.rejects(access(marker), { code: 'ENOENT' });
+  assert.equal(await readFile(settings, 'utf8'), config);
+});
 
 const switchCases = {
   deny: 'busy and awaiting approval queue a Runtime switch without deciding or starting it',

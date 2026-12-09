@@ -15,7 +15,7 @@ import { createBuiltinOnboarding } from './builtin-onboarding.mjs';
 import { createCredentialStore } from './credential-store.mjs';
 import { startToolServer } from './mcp-server.mjs';
 import { openCliWorkspace } from './workspace-runtime.mjs';
-import { buildDashboardHandoff, canvasAnalysisKey, createHandoffSummaryStore, locateHandoffLauncher, turnFactSchema } from './runtimes/codex-handoff.mjs';
+import { buildDashboardHandoff, canvasAnalysisKey, createHandoffSummaryStore, resolveCodexPolicy, turnFactSchema } from './runtimes/codex-handoff.mjs';
 import { readLocalJson, writeLocalJson } from './local-json.mjs';
 import { canvasLayout, createCanvasStore, dashboardQuery, dashboardSnapshot } from './canvas-store.mjs';
 import { basicComponents, chartApi, coverageNote, dashboardId, dashboardTree, filterApi, makeCatalog, version } from './catalog.mjs';
@@ -73,7 +73,7 @@ function rowsCsv({ rows }) {
   return ['类别,数值', ...rows.map(({ label, value }) => `${csvCell(label)},${value}`)].join('\n') + '\n';
 }
 
-function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, getServer, isolatedCodex, publish, saveExport }) {
+function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, getServer, isolatedCodex, codexAllowed, publish, saveExport }) {
   const csv = createCsvStore(project.folder);
   const home = app.getPath('userData');
   const canvas = createCanvasStore(join(home, project.folder ? `canvas-${project.id}.json` : 'canvas.json'));
@@ -364,6 +364,7 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
           const chosen = selection;
           if (!chosen) throw new Error('请先完成 Runtime 配置。');
           const configured = getBinding(chosen.id);
+          if (!configured) throw new Error('请选择已配置的 Runtime。');
           const toolOptions = {
             csv: agentCsv, render: renderModelOutput, dashboard: showDashboard,
             exportDashboard: project.folder ? exportDashboard : undefined,
@@ -393,7 +394,7 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
           } else {
             if (!agent) {
               agent = openCliWorkspace({ binding: configured, project, profile: home, getServer, toolOptions, onText, requestRead,
-                isolatedCodex: chosen.id === 'codex' ? isolatedCodex : undefined });
+                codexAllowed, isolatedCodex: chosen.id === 'codex' ? isolatedCodex : undefined });
               agents.set(chosen.id, agent);
             }
           }
@@ -498,16 +499,13 @@ app.whenReady().then(async () => {
     encrypt(value) { checkEncryption(); return safeStorage.encryptString(value); },
     decrypt(value) { checkEncryption(); return safeStorage.decryptString(value); },
   } });
-  const discover = () => discoverRuntimes(unattended ? { directories: process.env.SCENIX_FIXTURE_CLI_DIR ? [process.env.SCENIX_FIXTURE_CLI_DIR] : [], cwd: profile } : undefined);
+  const { codexAllowed, isolatedCodex } = await resolveCodexPolicy({
+    isPackaged: app.isPackaged, platform: process.platform, arch: process.arch, env: process.env,
+  });
+  const discover = () => discoverRuntimes({ codexAllowed, ...(unattended && {
+    directories: process.env.SCENIX_FIXTURE_CLI_DIR ? [process.env.SCENIX_FIXTURE_CLI_DIR] : [], cwd: profile,
+  }) });
   const onboarding = await createOnboarding({ path: join(profile, 'onboarding.json'), credentials, builtin, discover });
-  // The approval of a regular onboarding binding does not qualify it for
-  // handoff. This developer entry requires the separately isolated launcher;
-  // do not fall back to the normal Codex executable if it is unavailable.
-  const handoffAcceptance = !app.isPackaged && process.platform === 'linux' && process.arch === 'arm64' &&
-    process.env.SCENIX_CODEX_HANDOFF_ACCEPTANCE === '1';
-  const isolatedCodex = handoffAcceptance ? await locateHandoffLauncher(process.env.SCENIX_CODEX_HANDOFF_LAUNCHER,
-    process.env.SCENIX_CODEX_HANDOFF_LAUNCHER_SHA256) : undefined;
-  const codexAllowed = !handoffAcceptance || Boolean(isolatedCodex);
   // In unattended tests only, pair the existing loopback Pi fixture with a
   // separately pinned Codex launcher. Real onboarding and launcher checks stay in force.
   const fixtureHandoff = Boolean(fixtureRequested && isolatedCodex && process.env.SCENIX_FIXTURE_CLI_DIR);
@@ -528,7 +526,7 @@ app.whenReady().then(async () => {
   function addProject(project) {
     if (projects.has(project.id)) return { id: project.id, label: project.label };
     const workspace = createWorkspace({
-      project, queue, getBinding, runtimeChoices, builtin, getServer, isolatedCodex,
+      project, queue, getBinding, runtimeChoices, builtin, getServer, isolatedCodex, codexAllowed,
       async saveExport(contents) {
         const { canceled, filePath } = await dialog.showSaveDialog(window, {
           title: '导出 CSV', defaultPath: join(project.folder ?? '', 'scenix-dashboard.csv'),

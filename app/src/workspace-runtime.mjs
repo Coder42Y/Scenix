@@ -7,8 +7,9 @@ import { locateHandoffLauncher, prepareCodexTurn } from './runtimes/codex-handof
 import { createTools } from './tools.mjs';
 import { textReadTool } from './read-policy.mjs';
 
-export function openCliWorkspace({ binding, project, profile, getServer, toolOptions, requestRead, onText, isolatedCodex }) {
+export function openCliWorkspace({ binding, project, profile, getServer, toolOptions, requestRead, onText, isolatedCodex, codexAllowed }) {
   const { id, diskAccess, executable, envPath } = binding;
+  if (id !== 'claude-code' && (id !== 'codex' || codexAllowed !== true)) throw new Error('本机 Codex Runtime 不可用。');
   const runtime = (id === 'claude-code' ? claudeRuntime : codexRuntime)({ executable: isolatedCodex?.executable ?? executable });
   const mediated = id === 'claude-code' && diskAccess === 'ask';
   let resumeSessionId;
