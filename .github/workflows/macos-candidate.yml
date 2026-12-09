@@ -3,21 +3,20 @@ name: Scenix macOS candidate
 on:
   pull_request:
     branches: [dev, main]
-    paths:
-      - '.github/workflows/macos-candidate.yml'
+  push:
+    branches: [dev, main]
   workflow_dispatch:
     inputs:
       expected_sha:
-        description: 'Full SHA of the approved candidate (must match the selected ref)'
+        description: 'Full commit SHA of the approved main candidate'
         required: true
         type: string
-      acceptance_complete:
-        description: 'SCEN-12 acceptance gates have been met'
+      release_pr:
+        description: 'Merged Scenix dev-to-main PR number'
         required: true
-        default: false
-        type: boolean
-      artifact_recipient:
-        description: 'Native age public recipient (age1...), never a private key'
+        type: string
+      approval_comment:
+        description: 'Numeric ID of the repository owner’s post-merge approval comment'
         required: true
         type: string
 
@@ -25,28 +24,20 @@ permissions:
   contents: read
 
 jobs:
-  macos-arm64:
+  non-packaging:
+    name: macOS ARM64 non-packaging checks
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: macos-15
-    timeout-minutes: 35
-    defaults:
-      run:
-        shell: bash
+    timeout-minutes: 20
+    env:
+      CHECKED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      # Match the candidate packager's Python minor: the pinned DuckDB has a 3.11 ARM64 wheel.
+      UV_PYTHON: '3.11'
+      UV_NO_BUILD: '1'
     steps:
-      - name: Verify runner
-        run: test "$(uname -sm)" = 'Darwin arm64'
-      - name: Verify dispatch inputs
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          EXPECTED_SHA: ${{ inputs.expected_sha }}
-          ACCEPTANCE_COMPLETE: ${{ inputs.acceptance_complete }}
-          ARTIFACT_RECIPIENT: ${{ inputs.artifact_recipient }}
-        run: |
-          [[ "$GITHUB_REF" == refs/heads/dev || "$GITHUB_REF" == refs/heads/main ]]
-          [[ "$ACCEPTANCE_COMPLETE" == true ]]
-          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$EXPECTED_SHA" == "$GITHUB_SHA" ]]
-          [[ "$ARTIFACT_RECIPIENT" =~ ^age1[0-9a-z]{58}$ ]]
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ env.CHECKED_SHA }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -55,23 +46,74 @@ jobs:
         with:
           version: '0.13.13'
           enable-cache: false
-      - name: Install dependencies and build renderer
+      - name: Verify and record the exact checked commit and tree
+        shell: bash
+        run: |
+          test "$(uname -sm)" = 'Darwin arm64'
+          test "$(node -p process.arch)" = arm64
+          test "$(git rev-parse HEAD)" = "$CHECKED_SHA"
+          printf 'Checked commit: `%s`\n\nChecked tree: `%s`\n' "$CHECKED_SHA" "$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_STEP_SUMMARY"
+      - name: Test candidate gate without packaging
+        run: node --test .github/scripts/candidate-gate.test.mjs
+      - name: Prepare and verify the Python aggregate runtime
         working-directory: app
         run: |
-          test "$(node -p process.arch)" = arm64
+          uv --version
+          uv python install "$UV_PYTHON"
+          uv run --no-project python -c 'import platform, sys; print(sys.version, platform.machine()); assert sys.version_info[:2] == (3, 11) and platform.machine() == "arm64"'
+          uv sync --script runtime/csv.py
+      - name: Build renderer and run non-Electron tests
+        working-directory: app
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: |
           npm ci
           npm run build:renderer
+          npm run test:non-electron
+
+  macos-arm64:
+    name: Approved macOS ARM64 candidate
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'Coder42Y/Scenix'
+    runs-on: macos-15
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Verify runner
+        run: |
+          test "$(uname -sm)" = 'Darwin arm64'
+          test "$(node -p process.arch)" = arm64
+      - name: Verify merged main and repository owner approval
+        id: gate
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          RELEASE_PR: ${{ inputs.release_pr }}
+          APPROVAL_COMMENT: ${{ inputs.approval_comment }}
+        run: node .github/scripts/candidate-gate.mjs
+      - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff # v6
+        with:
+          version: '0.13.13'
+          enable-cache: false
+      - name: Install dependencies
+        working-directory: app
+        run: npm ci
       - name: Build and smoke test candidate DMG
-        if: github.event_name == 'workflow_dispatch'
         working-directory: app
         run: |
           npm run package:macos
           npm run test:macos
       - name: Encrypt internal candidate for archiving
-        if: github.event_name == 'workflow_dispatch'
         working-directory: app
         env:
-          ARTIFACT_RECIPIENT: ${{ inputs.artifact_recipient }}
+          ARTIFACT_RECIPIENT: ${{ steps.gate.outputs.recipient }}
         run: |
           command -v age >/dev/null || brew install age
           version="$(node -p "require('./package.json').version")"
@@ -79,12 +121,19 @@ jobs:
           mkdir -p candidate
           (cd out && shasum -a 256 "$dmg") > candidate/DMG.sha256
           printf '%s\n' "$GITHUB_SHA" > candidate/commit.txt
+          git rev-parse 'HEAD^{tree}' > candidate/tree.txt
+          date -u '+%Y-%m-%dT%H:%M:%SZ' > candidate/archived-at.txt
           age --recipient "$ARTIFACT_RECIPIENT" --output "candidate/$dmg.age" "out/$dmg"
           (cd candidate && shasum -a 256 "$dmg.age" > encrypted.sha256)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: github.event_name == 'workflow_dispatch'
         with:
           name: scenix-macos-arm64-candidate-${{ github.sha }}
-          path: app/candidate/
+          path: |
+            app/candidate/*.dmg.age
+            app/candidate/DMG.sha256
+            app/candidate/encrypted.sha256
+            app/candidate/commit.txt
+            app/candidate/tree.txt
+            app/candidate/archived-at.txt
           if-no-files-found: error
           retention-days: 7
