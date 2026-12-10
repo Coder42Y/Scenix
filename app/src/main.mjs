@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { loadFixtureBinding, openAgent } from './agent.mjs';
 import { createPermissions, createRunQueue } from './project-runtime.mjs';
 import { notifyWorkspacePhase } from './workspace-notifications.mjs';
-import { createCsvStore } from './csv-store.mjs';
+import { createCsvStore, staleCanvasSource } from './csv-store.mjs';
 import { createRuntimeDiscoveryHandler, discoverRuntimes, requireAppFrame } from './runtime-discovery.mjs';
 import { createOnboarding } from './onboarding.mjs';
 import { createBuiltinOnboarding } from './builtin-onboarding.mjs';
@@ -212,14 +212,17 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
   async function setFilter({ artifactId, selection }) {
     const artifact = artifactFor(artifactId);
     const snapshot = artifact.snapshot;
+    const current = csv.source();
+    const useCurrent = current?.path === snapshot.source.path;
+    if (!snapshot.source.stamp || (useCurrent && current.stamp !== snapshot.source.stamp)) throw staleCanvasSource();
     if (selection !== null && !snapshot.options.includes(selection)) {
       throw new Error('无法应用这个筛选值。');
     }
-    const temporary = csv.source()?.path !== snapshot.source.path ? createCsvStore(project.folder) : null;
+    const temporary = useCurrent ? null : createCsvStore(project.folder);
     try {
-      const result = temporary
-        ? (await temporary.import(snapshot.source.path, snapshot.query, selection)).projection
-        : await csv.aggregate(snapshot.query, selection);
+      // Verify the temporary import's stamp before running the saved query against it.
+      if (temporary) await temporary.import(snapshot.source.path, undefined, null, { expectedStamp: snapshot.source.stamp });
+      const result = await (temporary ?? csv).aggregate(snapshot.query, selection, Boolean(temporary));
       await updateArtifact(artifact, { ...snapshot, dataModel: {
         rows: result.rows,
         selection: temporary ? result.selection : selection,
