@@ -29,7 +29,7 @@
   },
   "devDependencies": {
     "@electron/packager": "20.2.0",
-    "electron": "43.6.0",
+    "electron": "43.8.1",
     "esbuild": "0.28.2",
     "playwright-core": "1.59.1"
   }
