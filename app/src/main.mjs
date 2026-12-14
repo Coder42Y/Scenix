@@ -9,6 +9,7 @@ import { loadFixtureBinding, openAgent } from './agent.mjs';
 import { createPermissions, createRunQueue } from './project-runtime.mjs';
 import { notifyWorkspacePhase } from './workspace-notifications.mjs';
 import { createCsvStore, staleCanvasSource } from './csv-store.mjs';
+import { CsvError } from './csv-runtime.mjs';
 import { createRuntimeDiscoveryHandler, discoverRuntimes, requireAppFrame } from './runtime-discovery.mjs';
 import { createOnboarding } from './onboarding.mjs';
 import { createBuiltinOnboarding } from './builtin-onboarding.mjs';
@@ -113,6 +114,8 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
     if (!path || csv.source()?.path === path) return;
     openingCsv ??= csv.import(path).then(({ source }) => {
       history.source = source;
+    }).catch(() => {
+      throw new CsvError('无法重新打开数据文件。请检查文件是否可读，或重新导入。');
     }).finally(() => {
       openingCsv = undefined;
     });

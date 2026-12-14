@@ -146,6 +146,7 @@ async function setup(t, onRequest = async (response, messages) => respond(respon
       app = await electron.launch({
         cwd: appDir,
         executablePath,
+        chromiumSandbox: Boolean(process.env.CHROME_DEVEL_SANDBOX),
         args,
         env: {
           ...process.env,
@@ -185,6 +186,120 @@ function sampleSharing(page) {
 
 const artifactPanel = page => page.getByRole('complementary', { name: '可视化产出' });
 const orderCard = page => page.getByRole('button', { name: /^按月统计订单/ });
+
+for (const boundary of ['Pi', 'MCP']) {
+  test(`${boundary} CSV tool protects read and reopen failures`, { timeout: 60000 }, async t => {
+    const mcp = boundary === 'MCP';
+    let calls = 0;
+    const rig = await setup(t, (response, messages) => {
+      if (messages.at(-1).role === 'tool') return respond(response);
+      respond(response, tool(`describe_${++calls}`, 'csv_describe', {}));
+    });
+    const capture = join(rig.profile, 'mcp-result.json');
+    if (mcp) {
+      const home = join(rig.profile, 'electron');
+      await mkdir(home);
+      await writeFile(join(home, 'onboarding.json'), JSON.stringify({
+        format: 1, diskAccess: 'ask', runtimes: [{ id: 'claude-code', model: 'default', effort: 'default' }],
+      }));
+      await writeFile(join(rig.profile, 'claude'), `#!${process.execPath}
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+if (args[0] === '--version') {
+  console.log('2.1.312 (Claude Code)');
+} else if (args[0] === 'auth') {
+  console.log(JSON.stringify({ loggedIn: true }));
+} else if (args[0] === '-p') {
+  (async () => {
+    const config = JSON.parse(fs.readFileSync(args[args.indexOf('--mcp-config') + 1], 'utf8'));
+    const { url, headers } = config.mcpServers.scenix;
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'csv_describe', arguments: {} } }),
+    });
+    if (!response.ok) throw new Error('MCP fixture request failed.');
+    fs.writeFileSync(${JSON.stringify(capture)}, JSON.stringify((await response.json()).result));
+    console.log(JSON.stringify({ type: 'result', result: '已更新。' }));
+  })().catch(error => { console.error(error.message); process.exitCode = 1; });
+}`, { mode: 0o700 });
+    }
+
+    const csv = join(rig.profile, 'private-fixture.csv');
+    const valid = 'city,orders\nSYNTHETIC_PRIVATE_ROW,10\n';
+    await writeFile(csv, valid);
+    const launch = async () => {
+      const app = await rig.launch({ onboarding: mcp });
+      if (process.env.CHROME_DEVEL_SANDBOX) {
+        assert.equal(await app.evaluate(({ app }) => app.commandLine.hasSwitch('no-sandbox')), false);
+      }
+      return app.firstWindow();
+    };
+    let page = await launch();
+    const importCsv = async () => {
+      await page.getByLabel('导入 CSV').setInputFiles(csv);
+      await page.getByText('private-fixture.csv', { exact: true }).waitFor({ timeout: 10000 });
+    };
+    await importCsv();
+    assert.equal(rig.requests.length, 0, 'local import should send no model requests');
+    let turn = 0;
+    const describe = async (expectedError) => {
+      const requestsBefore = rig.requests.length;
+      if (mcp) await rm(capture, { force: true });
+      await page.evaluate(turnId => window.scenix.request('local', {
+        kind: 'prompt', turnId, text: '检查当前 CSV',
+      }), `csv-privacy-${++turn}`);
+      let text;
+      if (mcp) {
+        const result = JSON.parse(await readFile(capture, 'utf8'));
+        if (expectedError) {
+          assert.deepEqual(result, { isError: true, content: [{ type: 'text', text: expectedError }] });
+        } else {
+          assert.notEqual(result.isError, true);
+        }
+        text = result.content.map(part => part.text).join('\n');
+        assert.equal(rig.requests.length, requestsBefore, 'MCP fixture should not call a model');
+      } else {
+        assert.equal(rig.requests.length, requestsBefore + 2);
+        const result = rig.requests.at(-1).at(-1);
+        assert.equal(result.role, 'tool');
+        text = typeof result.content === 'string' ? result.content : result.content.map(part => part.text).join('\n');
+      }
+      if (expectedError) {
+        assert.equal(text, expectedError);
+        assert.doesNotMatch(text, /SYNTHETIC_PRIVATE_ROW|private-fixture\.csv|data\.duckdb|Traceback|\bError:|[/\\]/);
+      } else {
+        assert.match(text, /"rowCount":1/);
+        assert.match(text, /SYNTHETIC_PRIVATE_ROW/);
+      }
+    };
+    assert.equal(await sampleSharing(page), true);
+    await describe();
+
+    // Lose the local cache after import, then read it with sample sharing still enabled.
+    const [cache] = (await readdir(rig.profile)).filter(name => name.startsWith('scenix-csv-'));
+    await rm(join(rig.profile, cache, 'data.duckdb'));
+    await describe('无法读取本地数据。请检查数据文件或重新导入后重试。');
+    await setSampleSharing(page, false);
+    const beforeReopen = rig.requests.length;
+    await rig.close();
+
+    // The restored reference points at a file that can no longer be parsed as UTF-8.
+    await writeFile(csv, Buffer.concat([Buffer.from(valid), Buffer.from([0xff, 0x0a])]));
+    page = await launch();
+    await page.getByText('private-fixture.csv', { exact: true }).waitFor({ timeout: 10000 });
+    assert.equal(await sampleSharing(page), false);
+    assert.equal(rig.requests.length, beforeReopen, 'startup should send no model requests');
+    const reopenError = '无法重新打开数据文件。请检查文件是否可读，或重新导入。';
+    await describe(reopenError);
+    await rm(csv);
+    await describe(reopenError);
+    await writeFile(csv, valid);
+    await setSampleSharing(page, true);
+    await describe();
+    t.diagnostic(`${boundary}: initial and recovered reads passed, three tool failures returned only actionable text`);
+  });
+}
 
 test('older Canvas never combines its v1 metadata with v2 CSV totals', { timeout: 45000 }, async t => {
   const rig = await setup(t);

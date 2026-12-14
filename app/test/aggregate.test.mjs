@@ -5,18 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-
-const script = fileURLToPath(new URL('../runtime/csv.py', import.meta.url));
-
-function runCsv(request) {
-  return new Promise((resolve, reject) => {
-    const child = execFile('uv', ['run', '--script', script], { timeout: 45000 }, (error, output, stderr) => {
-      if (error) return reject(new Error(stderr.trim() || error.message));
-      resolve(JSON.parse(output));
-    });
-    child.stdin.end(JSON.stringify(request));
-  });
-}
+import { runCsv } from '../src/csv-runtime.mjs';
 
 async function setup(t, rows) {
   const directory = await mkdtemp(join(tmpdir(), 'scenix-aggregate-test-'));
