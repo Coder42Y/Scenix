@@ -4,6 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { startToolServer } from '../src/mcp-server.mjs';
 import { createTools } from '../src/tools.mjs';
+import { CsvError } from '../src/csv-runtime.mjs';
 
 function fakeHandlers(log = []) {
   return {
@@ -50,7 +51,7 @@ test('a runtime connects with its session token and uses the shared tools', asyn
 
 test('a tool error comes back as a repairable error result, not a crash', async t => {
   const handlers = fakeHandlers();
-  handlers.dashboard = async () => { throw new Error('列 x 不存在'); };
+  handlers.dashboard = async () => { throw new CsvError('列 x 不存在', 'CSV 没有指定的列。请查看数据结构后重试。'); };
   const server = await startToolServer();
   t.after(() => server.close());
   const session = server.addSession(createTools(handlers));
@@ -59,7 +60,7 @@ test('a tool error comes back as a repairable error result, not a crash', async 
 
   const result = await client.callTool({ name: 'csv_dashboard', arguments: { title: 't', dimension: 'x' } });
   assert.equal(result.isError, true);
-  assert.match(result.content[0].text, /列 x 不存在/);
+  assert.equal(result.content[0].text, 'CSV 没有指定的列。请查看数据结构后重试。');
 
   const invalid = await client.callTool({ name: 'csv_dashboard', arguments: { title: 't' } });
   assert.equal(invalid.isError, true);

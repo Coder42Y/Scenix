@@ -1,5 +1,4 @@
 // 无头基准：直接驱动 openAgent，不启动 Electron。用法：node bench/run.mjs [caseId ...]
-import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,20 +11,9 @@ import { startToolServer } from '../src/mcp-server.mjs';
 import { claudeRuntime } from '../src/runtimes/claude-code.mjs';
 import { codexRuntime } from '../src/runtimes/codex.mjs';
 import { createTools } from '../src/tools.mjs';
+import { runCsv } from '../src/csv-runtime.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const script = join(root, 'runtime', 'csv.py');
-
-// 与 src/csv-store.mjs 相同的协议。后者依赖 electron，这里直接调 uv。
-function runCsv(request) {
-  return new Promise((resolve, reject) => {
-    const child = execFile('uv', ['run', '--script', script], { timeout: 45000, maxBuffer: 2 * 1024 * 1024 }, (error, output, stderr) => {
-      if (error) return reject(new Error(stderr.trim() || error.message));
-      resolve(JSON.parse(output));
-    });
-    child.stdin.end(JSON.stringify(request));
-  });
-}
 
 async function createCsv(source, directory) {
   const database = join(directory, 'data.duckdb');

@@ -1,42 +1,11 @@
 import { app } from 'electron';
-import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtemp, realpath, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, extname, isAbsolute, join, relative, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { CsvError, runCsv } from './csv-runtime.mjs';
 
-const script = fileURLToPath(new URL('../runtime/csv.py', import.meta.url));
 const dataExtensions = new Set(['.csv', '.xlsx']);
-
-function runCsv(request) {
-  const bundled = app.isPackaged;
-  const executable = bundled ? join(process.resourcesPath, 'scenix-csv', 'scenix-csv') : 'uv';
-  const args = bundled ? [] : ['run', '--script', script];
-  return new Promise((resolve, reject) => {
-    const child = execFile(executable, args, {
-      timeout: 45000,
-      maxBuffer: 2 * 1024 * 1024,
-      windowsHide: true,
-    }, (error, output, stderr) => {
-      if (error) {
-        if (error.code === 'ENOENT') {
-          reject(new Error(bundled ? '安装包缺少 CSV 运行环境。' : '开发环境缺少 uv，无法启动 CSV 运行环境。'));
-        } else {
-          reject(new Error(stderr.trim() || error.message));
-        }
-        return;
-      }
-      try {
-        resolve(JSON.parse(output));
-      } catch (failure) {
-        reject(failure);
-      }
-    });
-    child.stdin.on('error', reject);
-    child.stdin.end(JSON.stringify(request));
-  });
-}
 
 function sourceStamp(path, info) {
   const metadata = [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].map(String);
@@ -48,6 +17,7 @@ export function staleCanvasSource() {
 }
 
 export function createCsvStore(folder) {
+  const bundledExecutable = app.isPackaged ? join(process.resourcesPath, 'scenix-csv', 'scenix-csv') : undefined;
   let current;
 
   return {
@@ -70,7 +40,7 @@ export function createCsvStore(folder) {
       const database = join(directory, 'data.duckdb');
       let imported;
       try {
-        imported = await runCsv({ operation: 'import', database, source: path, query, selected });
+        imported = await runCsv({ operation: 'import', database, source: path, query, selected }, bundledExecutable);
         if (sourceStamp(path, await stat(path, { bigint: true })) !== stamp) throw new Error('数据文件在读取时已变更，请重新导入。');
       } catch (error) {
         await rm(directory, { recursive: true, force: true });
@@ -88,16 +58,16 @@ export function createCsvStore(folder) {
       return current?.source;
     },
     describe() {
-      if (!current) throw new Error('请先导入 CSV。');
+      if (!current) throw new CsvError('请先导入 CSV。');
       return current.profile;
     },
     aggregate(query, selected = null, includeOptions = false) {
-      if (!current) throw new Error('请先导入 CSV。');
-      return runCsv({ operation: 'aggregate', database: current.database, query, selected, includeOptions });
+      if (!current) throw new CsvError('请先导入 CSV。');
+      return runCsv({ operation: 'aggregate', database: current.database, query, selected, includeOptions }, bundledExecutable);
     },
     sample() {
-      if (!current) throw new Error('请先导入 CSV。');
-      return runCsv({ operation: 'sample', database: current.database });
+      if (!current) throw new CsvError('请先导入 CSV。');
+      return runCsv({ operation: 'sample', database: current.database }, bundledExecutable);
     },
     async close() {
       if (current) await rm(current.directory, { recursive: true, force: true });

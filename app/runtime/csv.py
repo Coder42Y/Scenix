@@ -33,6 +33,14 @@ GRANULARITIES = {
 }
 
 
+class CsvInputError(ValueError):
+    """An actionable validation error, separate from library or OS diagnostics."""
+
+    def __init__(self, message, tool_message=None):
+        super().__init__(message)
+        self.tool_message = tool_message or message
+
+
 def schema(connection):
     return connection.execute("DESCRIBE source").fetchall()
 
@@ -90,7 +98,7 @@ def workbook_to_csv(source, destination):
             return sheet.title
     finally:
         workbook.close()
-    raise ValueError("Excel 文件里没有可读取的数据。")
+    raise CsvInputError("Excel 文件里没有可读取的数据。")
 
 
 def clean_numeric_columns(connection):
@@ -133,7 +141,7 @@ def import_csv(database, source, query, selected):
             try:
                 sheet = workbook_to_csv(source, staging)
             except BadZipFile:
-                raise SystemExit("无法读取此 Excel 文件。请用表格软件另存为有效的 .xlsx 文件。") from None
+                raise CsvInputError("无法读取此 Excel 文件。请用表格软件另存为有效的 .xlsx 文件。") from None
         else:
             shutil.copyfile(source, staging)
         with duckdb.connect(database, config={"autoload_known_extensions": False}) as connection:
@@ -150,7 +158,7 @@ def import_csv(database, source, query, selected):
 
 def identifier(columns, name):
     if name not in columns:
-        raise ValueError(f"CSV 没有列 {name!r}。")
+        raise CsvInputError(f"CSV 没有列 {name!r}。", "CSV 没有指定的列。请查看数据结构后重试。")
     return '"' + name.replace('"', '""') + '"'
 
 
@@ -167,17 +175,17 @@ def aggregate(connection, query, selected, include_options):
     granularity = query.get("granularity")
     if granularity is not None:
         if granularity not in GRANULARITIES:
-            raise ValueError(f"不支持的时间粒度 {granularity!r}。")
+            raise CsvInputError("不支持的时间粒度。")
         if not columns[query["dimension"]].startswith(("DATE", "TIMESTAMP")):
-            raise ValueError(f"列 {query['dimension']!r} 不是日期列，无法按{GRANULARITIES[granularity][0]}汇总。")
+            raise CsvInputError(f"指定的分组列不是日期列，无法按{GRANULARITIES[granularity][0]}汇总。")
         group = f"date_trunc('{granularity}', {dimension})"
         label = bucket_label(granularity, group)
     metric = query.get("metric")
     aggregation = query.get("aggregation")
     if aggregation is not None and aggregation not in AGGREGATIONS:
-        raise ValueError(f"不支持的汇总方式 {aggregation!r}。")
+        raise CsvInputError("不支持的汇总方式。")
     if aggregation is not None and metric is None:
-        raise ValueError(f"{AGGREGATIONS[aggregation][0]}需要指定数值列。")
+        raise CsvInputError(f"{AGGREGATIONS[aggregation][0]}需要指定数值列。")
     expression = "count(*)"
     conditions = [f"{dimension} IS NOT NULL"]
     if metric is not None:
@@ -188,8 +196,8 @@ def aggregate(connection, query, selected, include_options):
             "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT", "UHUGEINT",
             "FLOAT", "DOUBLE", "DECIMAL",
         )):
-            raise ValueError(
-                f"列 {metric!r} 需要是数值才能{verb}。该列含有无法识别为数字的内容，"
+            raise CsvInputError(
+                f"指定的汇总列需要是数值才能{verb}。该列含有无法识别为数字的内容，"
                 "请如实告诉用户这一列无法计算，不要换成其他列或改成计数。"
             )
         expression = f"{function}({column})"
@@ -198,7 +206,7 @@ def aggregate(connection, query, selected, include_options):
     options = []
     if "filterColumn" in query:
         if query["filterColumn"] == query["dimension"]:
-            raise ValueError("筛选列不能和分组列相同，请换一列或不加筛选。")
+            raise CsvInputError("筛选列不能和分组列相同，请换一列或不加筛选。")
         filter_column = identifier(columns, query["filterColumn"])
         if include_options:
             options = [item[0] for item in connection.execute(f"""
@@ -206,7 +214,7 @@ def aggregate(connection, query, selected, include_options):
                 WHERE {filter_column} IS NOT NULL ORDER BY label LIMIT {MAX_FILTER_OPTIONS + 1}
             """).fetchall()]
             if len(options) > MAX_FILTER_OPTIONS:
-                raise ValueError(f"筛选列 {query['filterColumn']!r} 的取值超过 {MAX_FILTER_OPTIONS} 个，请换一列或不加筛选。")
+                raise CsvInputError(f"筛选列的取值超过 {MAX_FILTER_OPTIONS} 个，请换一列或不加筛选。")
             if selected not in options:
                 selected = None
         if selected is not None:
@@ -220,7 +228,7 @@ def aggregate(connection, query, selected, include_options):
     else:
         limit = int(raw_limit)
         if limit < 1:
-            raise ValueError("显示个数至少为 1。")
+            raise CsvInputError("显示个数至少为 1。")
     order = "value DESC, label" if by_value else group
     total = connection.execute(f"""
         SELECT count(*) FROM (SELECT 1 FROM source WHERE {where} GROUP BY {group})
@@ -261,4 +269,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except CsvInputError as error:
+        print(json.dumps({"inputError": str(error), "toolMessage": error.tool_message}, ensure_ascii=False))
+        sys.exit(2)
