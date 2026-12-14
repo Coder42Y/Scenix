@@ -186,6 +186,111 @@ function sampleSharing(page) {
 const artifactPanel = page => page.getByRole('complementary', { name: '可视化产出' });
 const orderCard = page => page.getByRole('button', { name: /^按月统计订单/ });
 
+test('older Canvas never combines its v1 metadata with v2 CSV totals', { timeout: 45000 }, async t => {
+  const rig = await setup(t);
+  const csv = join(rig.profile, 'revision-orders.csv');
+  await writeFile(csv, 'month,region,orders\n1,north,10\n1,south,20\n');
+  const page = await (await rig.launch()).firstWindow();
+  await page.getByLabel('导入 CSV').setInputFiles(csv);
+  await page.getByText('revision-orders.csv', { exact:true }).waitFor({ timeout:8000 });
+  const request = (kind, args = {}) => page.evaluate(({ kind, args }) => window.scenix.request('local', { kind, ...args }), { kind, args });
+  const artifacts = async () => (await request('restore')).artifacts;
+  const question = page.getByRole('textbox', { name:'问题' });
+  for (const versionCount of [1, 2]) {
+    await question.fill('分析这份 CSV');
+    await page.getByRole('button', { name:'发送' }).click();
+    await page.waitForFunction(async count => (await window.scenix.request('local', {kind:'restore'})).artifacts.length === count, versionCount, { timeout:12000 });
+    await page.getByRole('status').waitFor({ state:'hidden', timeout:8000 });
+  }
+  const [old, sibling] = await artifacts();
+  const total = item => item.dataModel.rows.reduce((sum, row) => sum + row.value, 0);
+  assert.deepEqual([old.source.rowCount, total(old), sibling.source.rowCount, total(sibling)], [2, 30, 2, 30]);
+  await writeFile(csv, 'month,region,orders\n1,north,40\n1,west,15\n1,west,5\n');
+  await request('refresh-canvas', { artifactId:sibling.id, path:csv });
+  const refreshed = (await artifacts()).find(item => item.id === sibling.id);
+  assert.deepEqual([refreshed.source.rowCount, total(refreshed)], [3, 60]);
+  let stale;
+  try { await request('filter', { artifactId:old.id, selection:'north' }); }
+  catch (error) { stale = error.message; }
+  const original = (await artifacts()).find(item => item.id === old.id);
+  if (stale) {
+    assert.match(stale, /刷新|更新|重新导入/);
+    assert.deepEqual([original.source.rowCount, total(original)], [2, 30]);
+    await request('refresh-canvas', { artifactId:old.id, path:csv });
+    await request('filter', { artifactId:old.id, selection:'north' });
+    const refreshedOriginal = (await artifacts()).find(item => item.id === old.id);
+    assert.deepEqual([refreshedOriginal.source.rowCount, total(refreshedOriginal)], [3, 40]);
+  } else {
+    assert.deepEqual([original.source.rowCount, total(original)], [2, 10], 'v1 metadata must retain v1 totals');
+  }
+});
+
+test('reopened Canvas rejects filtering a changed CSV revision until refresh', { timeout: 45000 }, async t => {
+  const rig = await setup(t);
+  const csv = join(rig.profile, 'reopen-revision.csv');
+  await writeFile(csv, 'month,region,orders\n1,north,10\n1,south,20\n');
+  let page = await (await rig.launch()).firstWindow();
+  const request = (kind, args = {}) => page.evaluate(({kind,args}) => window.scenix.request('local', {kind,...args}), {kind,args});
+  await page.getByLabel('导入 CSV').setInputFiles(csv);
+  await page.getByText('reopen-revision.csv', {exact:true}).waitFor({timeout:8000});
+  await page.getByRole('textbox', {name:'问题'}).fill('分析这份 CSV');
+  await page.getByRole('button', {name:'发送'}).click();
+  await page.waitForFunction(async () => (await window.scenix.request('local', {kind:'restore'})).artifacts.length === 1, null, {timeout:12000});
+  await page.getByRole('status').waitFor({state:'hidden',timeout:8000});
+  const [saved] = (await request('restore')).artifacts;
+  await request('save-canvas', {artifactId:saved.id,layout:'standard'});
+  await rig.close();
+  await writeFile(csv, 'month,region,orders\n1,north,40\n1,west,15\n1,west,5\n');
+  page = await (await rig.launch()).firstWindow();
+  const {artifact:old} = await request('open-canvas');
+  assert.equal(old.source.rowCount, 2);
+  await assert.rejects(request('filter', {artifactId:old.id,selection:'north'}), /刷新当前 Canvas/);
+  await request('refresh-canvas', {artifactId:old.id,path:csv});
+  await request('filter', {artifactId:old.id,selection:'north'});
+  await request('save-canvas', {artifactId:old.id,layout:'standard'});
+  const {artifact:fresh} = await request('open-canvas');
+  assert.equal(fresh.source.rowCount, 3);
+  assert.equal(fresh.dataModel.rows.reduce((sum,row) => sum + row.value, 0), 40);
+});
+
+test('reopened Canvas keeps its total when the CSV filter column is renamed and recovers after refresh', { timeout: 45000 }, async t => {
+  const rig = await setup(t);
+  const csv = join(rig.profile, 'orders.csv');
+  await writeFile(csv, 'month,region,orders\n1,north,10\n1,south,20\n');
+  const page = await (await rig.launch()).firstWindow();
+  await createOrderChart(page, csv);
+  await orderCard(page).click();
+  const original = artifactPanel(page);
+  await original.locator('[data-chart] svg [aria-label*="数值: 30"]').waitFor({ timeout: 8000 });
+  await original.getByRole('button', { name: '保存', exact: true }).click();
+  await original.getByText('已保存', { exact: true }).waitFor({ timeout: 8000 });
+  await rig.close();
+
+  await writeFile(csv, 'month,area,orders\n1,north,40\n1,west,15\n1,west,5\n');
+  const reopened = await (await rig.launch()).firstWindow();
+  await reopened.getByRole('button', { name: '打开已保存的 Canvas' }).click();
+  const saved = artifactPanel(reopened);
+  const plot = saved.locator('[data-chart] svg');
+  const filter = saved.getByRole('combobox', { name: 'region' });
+  const alert = saved.getByRole('alert');
+  await plot.locator('[aria-label*="数值: 30"]').waitFor({ timeout: 8000 });
+  await filter.selectOption({ label: 'north' });
+  await alert.waitFor({ timeout: 8000 });
+  await plot.locator('[aria-label*="数值: 30"]').waitFor({ timeout: 8000 });
+  const message = await alert.innerText();
+  assert.match(message, /数据文件版本已变更/);
+  assert.match(message, /换回兼容数据或重新分析/);
+  assert.doesNotMatch(message, /Traceback|没有列/);
+
+  await writeFile(csv, 'month,region,orders\n1,north,40\n1,west,15\n1,west,5\n');
+  await saved.getByRole('button', { name: '刷新', exact: true }).click();
+  await plot.locator('[aria-label*="数值: 60"]').waitFor({ timeout: 8000 });
+  await alert.waitFor({ state: 'hidden', timeout: 8000 });
+  assert.deepEqual(await filter.locator('option').allTextContents(), ['全部', 'north', 'west']);
+  await filter.selectOption({ label: 'north' });
+  await plot.locator('[aria-label*="数值: 40"]').waitFor({ timeout: 8000 });
+});
+
 test('Electron persists gated Codex handoff and forwards only scoped material after restart', {
   timeout: 55000,
   skip: process.platform !== 'linux' || process.arch !== 'arm64' || Boolean(process.env.SCENIX_TEST_EXECUTABLE),

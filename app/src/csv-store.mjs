@@ -43,11 +43,15 @@ function sourceStamp(path, info) {
   return createHash('sha256').update(JSON.stringify([path, ...metadata])).digest('hex');
 }
 
+export function staleCanvasSource() {
+  return new Error('数据文件版本已变更。若数据结构兼容，请刷新当前 Canvas 后再筛选；否则请换回兼容数据或重新分析。');
+}
+
 export function createCsvStore(folder) {
   let current;
 
   return {
-    async import(source, query, selected = null) {
+    async import(source, query, selected = null, { expectedStamp } = {}) {
       if (typeof source !== 'string' || !isAbsolute(source) || !dataExtensions.has(extname(source).toLowerCase())) {
         throw new Error('请选择本地 CSV 或 Excel（.xlsx）文件。');
       }
@@ -61,6 +65,7 @@ export function createCsvStore(folder) {
           throw new Error('请选择项目文件夹内的数据文件。');
         }
       }
+      if (expectedStamp !== undefined && stamp !== expectedStamp) throw staleCanvasSource();
       const directory = await mkdtemp(join(tmpdir(), 'scenix-csv-'));
       const database = join(directory, 'data.duckdb');
       let imported;
