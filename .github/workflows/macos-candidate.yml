@@ -92,7 +92,6 @@ jobs:
           test "$(uname -sm)" = 'Darwin arm64'
           test "$(node -p process.arch)" = arm64
       - name: Verify merged main and repository owner approval
-        id: gate
         env:
           EXPECTED_SHA: ${{ inputs.expected_sha }}
           RELEASE_PR: ${{ inputs.release_pr }}
@@ -110,35 +109,30 @@ jobs:
         run: |
           npm run package:macos
           npm run test:macos
-      - name: Encrypt internal candidate for archiving
+      - name: Stage the approved unencrypted DMG and checksum
         working-directory: app
-        env:
-          ARTIFACT_RECIPIENT: ${{ steps.gate.outputs.recipient }}
         run: |
-          command -v age >/dev/null || brew install age
           version="$(node -p "require('./package.json').version")"
           dmg="Scenix-$version-macOS-arm64.dmg"
-          mkdir -p candidate
-          (cd out && shasum -a 256 "$dmg") > candidate/DMG.sha256
+          mkdir candidate
+          test -s "out/$dmg"
+          cp "out/$dmg" "candidate/$dmg"
+          (cd candidate && shasum -a 256 "$dmg" > DMG.sha256)
           printf '%s\n' "$GITHUB_SHA" > candidate/commit.txt
           git rev-parse 'HEAD^{tree}' > candidate/tree.txt
           date -u '+%Y-%m-%dT%H:%M:%SZ' > candidate/archived-at.txt
-          age --recipient "$ARTIFACT_RECIPIENT" --output "candidate/$dmg.age" "out/$dmg"
-          (cd candidate && shasum -a 256 "$dmg.age" > encrypted.sha256)
       - name: Recheck live approval and protected main before upload
         env:
           EXPECTED_SHA: ${{ inputs.expected_sha }}
           RELEASE_PR: ${{ inputs.release_pr }}
           APPROVAL_COMMENT: ${{ inputs.approval_comment }}
-          ENCRYPTED_FOR: ${{ steps.gate.outputs.recipient }}
-        run: node .github/scripts/candidate-gate.mjs --before-upload
+        run: node .github/scripts/candidate-gate.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: scenix-macos-arm64-candidate-${{ github.sha }}
           path: |
-            app/candidate/*.dmg.age
+            app/candidate/*.dmg
             app/candidate/DMG.sha256
-            app/candidate/encrypted.sha256
             app/candidate/commit.txt
             app/candidate/tree.txt
             app/candidate/archived-at.txt

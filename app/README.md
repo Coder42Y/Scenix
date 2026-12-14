@@ -59,15 +59,15 @@ macOS 安装包禁用本机 Codex CLI：不会发现、恢复、选择或执行 
 
 这项检查不运行 Electron、不打包或上传 DMG，不等同于必需检查已配置。SCEN-36 冻结 `main` base、`dev` head 和拟合入树后，Reviewer 须核对同 SHA 的 job summary、另查拟合入树和获准 sandbox 下的 Electron／真实模型回归。人工 Mac 实机豁免不代替这些检查，也不代替 runner 冒烟。
 
-1. **Reviewer** 完成 SCEN-12 前置核对；维护者通过受保护 PR 将 Scenix 的 `dev` 合入 `main`。仓库所有者核对最终 `main` commit、经审 tree、合入的 workflow、同版本检查和回归，并向获准的归档接收方核对原生 age **公共**接收者的完整值。
-2. **仓库所有者** 在该已合入 PR 上新建一条普通评论。正文按下面四行填写，不含代码围栏；建议合入后至少等一秒再贴。评论会公开；只放已获准公开的接收者，不放私钥或凭据。需要修正或撤回时删掉旧批准；修正后另发一条新批准，不编辑原评论。
+1. **Reviewer** 完成 SCEN-12 前置核对；维护者通过受保护 PR 将 Scenix 的 `dev` 合入 `main`。仓库所有者核对最终 `main` commit、经审 tree、合入的 workflow、同版本检查和回归，并确认允许将未加密的 DMG 上传至公开仓库的 Actions Artifacts。登录 GitHub 且有仓库读取权限的用户均可下载。
+2. **仓库所有者** 在该已合入 PR 上新建一条普通评论。正文按下面四行填写，不含代码围栏；建议合入后至少等一秒再贴。评论会公开，请勿放入凭据。旧的加密归档批准不能用于未加密的 DMG。需要修正或撤回时删掉旧批准；修正后另发一条新批准，不编辑原评论。
 
    ```text
    SCEN-12 APPROVED
    commit <完整 main commit SHA>
    tree <完整 Git tree SHA>
-   recipient <获准公开的 age1 接收者>
+   artifact unencrypted-dmg
    ```
 
-3. **Release Manager** 在 `main` 选择候选 workflow，填写 `expected_sha`、`release_pr`（PR 编号）、`approval_comment`（评论链接 `#issuecomment-` 后的数字）。打包之前，门槛通过 GitHub 公共 API 核对实际合入记录、实时 `main` tip、未编辑的 owner 批准及 checkout commit/tree；加密只用该评论批准的接收者。查不到证据或 API 限流时停止，不改用自报布尔值或接收者。`main` 已移动时重新核对候选，不重跑旧 SHA。
-4. **Release Manager** 核对本次 Apple Silicon runner 的构建及安装冒烟，再记录 run URL、commit、tree、时间、明文 DMG 的 SHA-256 和密文 SHA-256。只上传 `.dmg.age` 与校验/元数据，不上传明文 DMG、不打 tag、不发 GitHub Release。公开仓库不把 artifact 访问权限当作保密措施；私钥留在获准接收侧。
+3. **Release Manager** 在 `main` 选择候选 workflow，填写 `expected_sha`、`release_pr`（PR 编号）、`approval_comment`（评论链接 `#issuecomment-` 后的数字）。打包前和上传前均通过 GitHub 公共 API 核对实际合入记录、实时 `main` tip、未编辑的同一条 owner 批准及 checkout commit/tree。查不到证据或 API 限流时停止。`main` 已移动时重新核对候选，不重跑旧 SHA。
+4. **Release Manager** 核对本次 Apple Silicon runner 的构建及安装冒烟，再记录 run URL、commit、tree、时间和 DMG 的 SHA-256。仅上传未加密 `.dmg`、`DMG.sha256` 和构建元数据，保留 7 天。下载解压后在产物目录运行 `shasum -a 256 -c DMG.sha256`，校验通过后归档至 18。不打 tag、不发 GitHub Release。
