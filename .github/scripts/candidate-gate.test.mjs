@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { verifyCandidate } from './candidate-gate.mjs';
 
 const sha = 'a'.repeat(40), tree = 'b'.repeat(40), other = 'c'.repeat(40);
@@ -53,6 +54,31 @@ for (const [name, mutate, reason] of [
     await assert.rejects(verify(f), reason);
   });
 }
+
+test('upload recheck requires the recipient used to encrypt the artifact', async () => {
+  const f = fixture();
+  f.context.encryptedFor = recipient;
+  assert.equal(await verify(f), recipient);
+  for (const value of ['', `age1${'p'.repeat(58)}`]) {
+    f.context.encryptedFor = value;
+    await assert.rejects(verify(f), /recipient/);
+  }
+});
+
+test('upload recheck reads live evidence after encryption and immediately before upload', () => {
+  const workflow = readFileSync(new URL('../workflows/macos-candidate.yml', import.meta.url), 'utf8');
+  const steps = workflow.split('\n      - ');
+  const upload = steps.findIndex(step => step.startsWith('uses: actions/upload-artifact@'));
+  assert.ok(upload > 1);
+  assert.match(steps[upload - 2], /age --recipient/);
+  const recheck = steps[upload - 1];
+  for (const [key, source] of Object.entries({ EXPECTED_SHA: 'inputs.expected_sha', RELEASE_PR: 'inputs.release_pr',
+    APPROVAL_COMMENT: 'inputs.approval_comment', ENCRYPTED_FOR: 'steps.gate.outputs.recipient' })) {
+    assert.ok(recheck.includes(`${key}: \${{ ${source} }}`), key);
+  }
+  assert.match(recheck, /run: node \.github\/scripts\/candidate-gate\.mjs --before-upload/);
+  assert.doesNotMatch(recheck + steps[upload], /continue-on-error:|\bif:/);
+});
 
 test('fails closed when GitHub cannot supply evidence', async () => {
   await assert.rejects(verifyCandidate(fixture().context, async () => { throw new Error('API unavailable'); }), /API unavailable/);

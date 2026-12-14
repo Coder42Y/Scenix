@@ -35,6 +35,10 @@ export async function verifyCandidate(context, read) {
   requireEvidence(lines.length === 4 && header === 'SCEN-12 APPROVED' && commitLine === `commit ${sha}` &&
     treeLine === `tree ${tree}` && recipient, 'Owner approval must bind the exact commit, tree and public recipient');
 
+  if (Object.hasOwn(context, 'encryptedFor')) {
+    requireEvidence(context.encryptedFor === recipient, 'Approval recipient differs from encryption recipient');
+  }
+
   const live = await read('/branches/main');
   requireEvidence(live?.name === 'main' && live.protected === true && live.commit?.sha === sha,
     'Candidate must still be the protected main tip');
@@ -48,6 +52,7 @@ async function run() {
     event: env.GITHUB_EVENT_NAME, repository: env.GITHUB_REPOSITORY, ref: env.GITHUB_REF, sha: env.GITHUB_SHA,
     checkoutSha: git('HEAD'), tree: git('HEAD^{tree}'), expectedSha: env.EXPECTED_SHA,
     pull: env.RELEASE_PR, comment: env.APPROVAL_COMMENT,
+    ...(process.argv.includes('--before-upload') ? { encryptedFor: env.ENCRYPTED_FOR } : {}),
   }, async path => {
     const response = await fetch(`${api}${path}`, {
       headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
