@@ -9,7 +9,7 @@ npm ci
 npm start
 ```
 
-首次启动按 [C 版首屏](../docs/design/onboarding/prototypes/c.src.html) 设置 Runtime。Claude Code 和 Codex 先检查本机登录；没有可用 CLI 时可选「Scenix 内置」。内置凭据受平台的系统保护，不会写进本机 Pi 配置。
+首次启动按 [C 版首屏](../docs/design/onboarding/prototypes/c.src.html) 设置 Runtime。源码版的 Claude Code 和 Codex 先检查本机登录；没有可用 CLI 时可选「Scenix 内置」。隔离的 Pi → Codex Handoff 仍仅限 Linux ARM64 源码版显式 opt-in，且要求校验通过的隔离 launcher。内置凭据受平台的系统保护，不会写进本机 Pi 配置。
 
 在空对话选择或拖入 CSV 或 Excel（`.xlsx`），再输入分析要求，例如「按月份统计订单量，按地区筛选」。Excel 读取第一个可见且有数据的工作表；第一行有内容的行作表头，公式取文件中已保存的计算结果。日期列支持按日、周、月、季度、年汇总。分析结果先出现在对话中的可视化卡片，点卡片才打开右侧面板。面板可切换不同产出、筛选、导出聚合 CSV 或全屏查看；筛选和刷新在本地执行。需要持久化布局和查询时，在面板保存 Canvas，之后可从输入区上方打开、刷新原文件或替换数据文件。
 
@@ -41,7 +41,9 @@ npm start
 
 0.1.0 安装验证产物在 `out/Scenix-0.1.0-macOS-arm64.dmg`。打开镜像并将 Scenix 拖入 Applications。应用包含 Pi、Python 和 DuckDB。带有首次配置的构建从 Runtime 选择开始，不要求先在 Pi CLI 登录。
 
-在 macOS 上执行 `npm run package:macos` 按构建机架构生成 DMG。构建机需要 uv 和命令行开发工具。`npm run test:macos` 静默挂载镜像，复制出应用并在隐藏窗口中验收。测试把 PATH 限制在系统目录，以验证内置的 CSV 运行环境。
+macOS 安装包禁用本机 Codex CLI：不会发现、恢复、选择或执行 Codex。启动时会忽略旧配置中的 Codex，不改写配置文件。已登录的 Claude Code 和「Scenix 内置」仍可用。
+
+在 macOS 上执行 `npm run package:macos` 按构建机架构生成 DMG。构建机需要 uv 和命令行开发工具。拿到获准验收的同架构 DMG 后，`npm run test:macos` 会静默挂载镜像、复制并验签 `Scenix.app`，再启动包内可执行文件。CSV 流程仅用系统 PATH 验证内置数据运行环境；独立的 Codex 用例用临时 HOME 和 profile、合成 CLI 与旧配置，验证 Codex 不被探测、不恢复或选中、不执行，并确认可用的 Claude Code 替身仍能回复。不会使用真实账号或现有配置。单独运行 `node --test test/packaged-codex.test.mjs` 只自测替身，不能作为 DMG 实测证据。
 
 构建产物使用本地临时签名，供本机测试。对外分发需要 Developer ID 签名和公证。
 
@@ -49,7 +51,7 @@ npm start
 
 1. 无可用 CLI 时进入「Scenix 内置」。先取消 ChatGPT 授权并重试，完成授权后选择模型/思考强度，回工作台发送一句话；确认收到真实响应，再重启发送一次。
 2. 换另一干净用户，先测无效 OpenAI key，再测自己的有效 key。完成设置、发送首条请求、重启再发送。只记录 App 版本、模型 ID、档位和结果，不记录凭据或授权回调。
-3. 本机已登录 Claude Code/Codex 时确认可选择且可跳过账号页；测试对应磁盘策略。导入 `bench/datasets/tips.csv`，按 `day` 计数并用 `time` 筛选；`Lunch` 应只显示 Fri 7、Thur 61。
+3. 本机已登录 Claude Code 时确认可选择且可跳过账号页；测试对应磁盘策略。安装包中不应显示 Codex 选项。导入 `bench/datasets/tips.csv`，按 `day` 计数并用 `time` 筛选；`Lunch` 应只显示 Fri 7、Thur 61。
 
 ### Apple Silicon CI 候选构建
 

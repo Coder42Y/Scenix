@@ -26,10 +26,18 @@ try {
   await execute('codesign', ['--verify', '--deep', '--strict', bundle]);
 
   const executable = join(bundle, 'Contents', 'MacOS', 'Scenix');
+  const home = join(work, 'home');
+  await mkdir(home);
   await new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ['--test', 'test/flow.test.mjs'], {
+    const child = spawn(process.execPath, ['--test', 'test/flow.test.mjs', 'test/packaged-codex.test.mjs'], {
       cwd: appDir,
-      env: { ...process.env, SCENIX_TEST_EXECUTABLE: executable },
+      env: {
+        HOME: home,
+        CFFIXED_USER_HOME: home,
+        TMPDIR: home,
+        PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+        SCENIX_TEST_EXECUTABLE: executable,
+      },
       stdio: 'inherit',
     });
     child.once('error', reject);
