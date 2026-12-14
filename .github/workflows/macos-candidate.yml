@@ -125,6 +125,13 @@ jobs:
           date -u '+%Y-%m-%dT%H:%M:%SZ' > candidate/archived-at.txt
           age --recipient "$ARTIFACT_RECIPIENT" --output "candidate/$dmg.age" "out/$dmg"
           (cd candidate && shasum -a 256 "$dmg.age" > encrypted.sha256)
+      - name: Recheck live approval and protected main before upload
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          RELEASE_PR: ${{ inputs.release_pr }}
+          APPROVAL_COMMENT: ${{ inputs.approval_comment }}
+          ENCRYPTED_FOR: ${{ steps.gate.outputs.recipient }}
+        run: node .github/scripts/candidate-gate.mjs --before-upload
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: scenix-macos-arm64-candidate-${{ github.sha }}
