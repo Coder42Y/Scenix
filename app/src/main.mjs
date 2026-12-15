@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { A2uiClientActionSchema, A2uiMessageListSchema, MessageProcessor } from '@a2ui/web_core/v0_9';
 import { z } from 'zod';
 import { loadFixtureBinding, openAgent } from './agent.mjs';
+import { registeredRootIdentity } from './read-policy.mjs';
 import { createPermissions, createRunQueue } from './project-runtime.mjs';
 import { notifyWorkspacePhase } from './workspace-notifications.mjs';
 import { createCsvStore, staleCanvasSource } from './csv-store.mjs';
@@ -54,6 +55,7 @@ const projectListSchema = z.array(z.object({
   id: z.string().regex(/^[a-f0-9]{64}$/),
   label: z.string(),
   folder: z.string(),
+  folderIdentity: z.string().max(128).regex(/^\d+:\d+:\d+$/).optional().catch(undefined),
 }));
 
 function sourceDetails({ name, rowCount }) {
@@ -386,7 +388,8 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
             const binding = chosen.id === 'fixture' ? await configured() : await builtin.bind({ ...configured, ...chosen });
             if (!agent) {
               agent = await openAgent({
-                cwd: project.folder ?? home, binding, sessionPath, ...toolOptions,
+                cwd: project.folder ?? home, projectFolder: project.folder, folderIdentity: project.folderIdentity,
+                binding, sessionPath, ...toolOptions,
                 requestRead, onText,
                 onA2uiRejected: () => { a2uiRejected = true; },
               });
@@ -522,7 +525,9 @@ app.whenReady().then(async () => {
   ] : onboarding.choices().filter(item => item.id !== 'codex' || codexAllowed);
   const getBinding = id => {
     if (id === 'codex' && !codexAllowed) return undefined;
-    return id === 'fixture' && fixture ? () => fixtureBinding ??= loadFixtureBinding() : onboarding.binding(id);
+    return id === 'fixture' && fixture ? () => fixtureBinding ??= loadFixtureBinding({
+      allowProjectReads: !app.isPackaged && process.env.SCENIX_FIXTURE_DISK_ACCESS === 'allow',
+    }) : onboarding.binding(id);
   };
 
   function send(event) {
@@ -586,7 +591,7 @@ app.whenReady().then(async () => {
     if (result.canceled) return null;
     const folder = await realpath(result.filePaths[0]);
     const id = createHash('sha256').update(folder).digest('hex');
-    const project = { id, label: basename(folder) || folder, folder };
+    const project = { id, label: basename(folder) || folder, folder, folderIdentity: await registeredRootIdentity(folder) };
     if (!projects.has(id)) {
       await writeLocalJson(projectPath, [...remembered, project]);
       remembered.push(project);
