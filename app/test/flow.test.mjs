@@ -139,7 +139,7 @@ async function setup(t, onRequest = async (response, messages) => respond(respon
     profile,
     requests,
     close,
-    async launch({ onboarding = false, handoff } = {}) {
+    async launch({ onboarding = false, handoff, allowProjectReads = false } = {}) {
       const executablePath = process.env.SCENIX_TEST_EXECUTABLE;
       const args = ['--user-data-dir=' + join(profile, 'electron')];
       if (!executablePath) args.unshift(appDir);
@@ -155,6 +155,7 @@ async function setup(t, onRequest = async (response, messages) => respond(respon
           SCENIX_MODEL: 'fixture',
           SCENIX_UNATTENDED_TEST: '1',
           SCENIX_FIXTURE_CLI_DIR: onboarding || handoff ? profile : '',
+          SCENIX_FIXTURE_DISK_ACCESS: allowProjectReads ? 'allow' : 'ask',
           SCENIX_CODEX_HANDOFF_ACCEPTANCE: handoff ? '1' : '',
           SCENIX_CODEX_HANDOFF_LAUNCHER: handoff?.launcher ?? '',
           SCENIX_CODEX_HANDOFF_LAUNCHER_SHA256: handoff?.sha256 ?? '',
@@ -300,6 +301,144 @@ if (args[0] === '--version') {
     t.diagnostic(`${boundary}: initial and recovered reads passed, three tool failures returned only actionable text`);
   });
 }
+
+test('Pi allow policy uses the originating project after restart and pauses background reads', {
+  timeout: 60000, skip: Boolean(process.env.SCENIX_TEST_EXECUTABLE),
+}, async t => {
+  let calls = 0;
+  let holdNextRead;
+  const rig = await setup(t, async (response, messages) => {
+    const last = messages.at(-1);
+    if (last.role === 'tool') return respond(response, undefined, `完成 ${last.tool_call_id}`);
+    const call = fixture(messages);
+    assert.equal(call.function.name, 'read_text_file');
+    const id = `read_${++calls}`;
+    const hold = holdNextRead;
+    if (hold) {
+      holdNextRead = undefined;
+      hold.requested.resolve();
+      await hold.release.promise;
+    }
+    if (!response.destroyed) respond(response, { ...call, id });
+  });
+  const folders = ['read-alpha', 'read-beta'].map(name => join(rig.profile, name));
+  await Promise.all(folders.map(folder => mkdir(folder)));
+  await writeFile(join(folders[0], 'note.txt'), 'SYNTHETIC_ALPHA_READ');
+  await writeFile(join(folders[1], 'note.txt'), 'SYNTHETIC_BETA_READ');
+  const launch = () => rig.launch({ allowProjectReads: true });
+  const app = await launch();
+  await app.evaluate(({ dialog }, folders) => {
+    let index = 0;
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folders[index++]] });
+  }, folders);
+  if (process.platform === 'linux' && process.env.CHROME_DEVEL_SANDBOX) {
+    const { rendererPid, browserPid, sandbox } = await app.evaluate(({ BrowserWindow }) => {
+      const { webContents } = BrowserWindow.getAllWindows()[0];
+      return { rendererPid: webContents.getOSProcessId(), browserPid: process.pid,
+        sandbox: webContents.getLastWebPreferences().sandbox };
+    });
+    assert.equal(sandbox, true);
+    const [rendererStatus, rendererArgs, browserArgs] = await Promise.all([
+      readFile(`/proc/${rendererPid}/status`, 'utf8'), readFile(`/proc/${rendererPid}/cmdline`, 'utf8'),
+      readFile(`/proc/${browserPid}/cmdline`, 'utf8'),
+    ]);
+    assert.match(rendererStatus, /^Seccomp:\s+2$/m);
+    assert.match(rendererStatus, /^NoNewPrivs:\s+1$/m);
+    for (const args of [browserArgs, rendererArgs]) {
+      assert.doesNotMatch(args, /(?:^|\0)--(?:no-sandbox|disable-setuid-sandbox|disable-seccomp-filter-sandbox)(?:\0|=)/);
+    }
+    t.diagnostic(`Electron ${await app.evaluate(() => process.versions.electron)}: renderer sandbox=true, Seccomp=2, NoNewPrivs=1`);
+  }
+  let page = await app.firstWindow();
+  const nav = () => page.getByRole('navigation', { name: '会话' });
+  const pane = name => page.locator('.project-pane:visible').and(page.getByRole('region', { name, exact: true }));
+  const project = name => nav().getByRole('button', { name: new RegExp(name) });
+  const select = name => project(name).click();
+  const readyPane = async name => {
+    await project(name).and(nav().locator('[aria-current="true"]')).waitFor();
+    const current = pane(name);
+    await current.locator('input[aria-label="导入 CSV"]:enabled').waitFor();
+    return current;
+  };
+  const approval = name => pane(name).getByRole('group', { name: '操作审批' });
+  const sendRead = async (name, path) => {
+    const id = `read_${calls + 1}`;
+    const current = await readyPane(name);
+    const input = current.getByRole('textbox', { name: '问题' });
+    const prompt = `读取原始文件：${path}`;
+    await input.fill(prompt);
+    assert.equal(await input.inputValue(), prompt);
+    await current.getByRole('button', { name: '发送', exact: true }).and(current.locator(':enabled')).waitFor();
+    await input.press('Enter');
+    return id;
+  };
+  const result = id => rig.requests.find(messages => messages.at(-1).tool_call_id === id)?.at(-1).content;
+  const complete = async (id, expected) => {
+    await page.getByText(`完成 ${id}`, { exact: true }).waitFor();
+    assert.match(JSON.stringify(result(id)), expected);
+  };
+  const deny = async (name, id, marker) => {
+    const card = approval(name);
+    await card.getByText(/发送给模型/).waitFor();
+    assert.equal(result(id), undefined);
+    assert.equal(await card.getByRole('button', { name: '始终允许所有操作' }).count(), 0);
+    await card.getByRole('button', { name: '拒绝' }).click();
+    await complete(id, /未授权/);
+    assert.doesNotMatch(JSON.stringify(result(id)), marker);
+  };
+  const alpha = 'read-alpha';
+  const beta = 'read-beta';
+  const alphaMarker = /SYNTHETIC_ALPHA_READ/;
+  const betaMarker = /SYNTHETIC_BETA_READ/;
+  const localPath = join(rig.profile, 'electron', 'local-read.txt');
+  await writeFile(localPath, 'SYNTHETIC_LOCAL_READ');
+  await deny('当前会话', await sendRead('当前会话', 'local-read.txt'), /SYNTHETIC_LOCAL_READ/);
+  for (const [name, marker] of [[alpha, alphaMarker], [beta, betaMarker]]) {
+    await nav().getByRole('button', { name: '新建对话' }).click();
+    await complete(await sendRead(name, 'note.txt'), marker);
+  }
+
+  await rig.close();
+  page = await (await launch()).firstWindow();
+  await select(alpha);
+  await complete(await sendRead(alpha, join(folders[0], 'note.txt')), alphaMarker);
+  const betaPath = join(folders[1], 'note.txt');
+  const hold = holdNextRead = { requested: Promise.withResolvers(), release: Promise.withResolvers() };
+  t.after(hold.release.resolve);
+  const denied = await sendRead(alpha, betaPath);
+  await hold.requested.promise;
+  const waiting = nav().getByRole('button', { name: /read-alpha.*待审批/ });
+  await select(beta);
+  await readyPane(beta);
+  assert.equal(await waiting.count(), 0);
+  hold.release.resolve();
+  await waiting.waitFor();
+  assert.equal(await approval(beta).count(), 0);
+  await complete(await sendRead(beta, 'note.txt'), betaMarker);
+  await waiting.click();
+  await deny(alpha, denied, betaMarker);
+
+  const approved = await sendRead(alpha, betaPath);
+  await approval(alpha).getByRole('button', { name: '允许一次' }).click();
+  await complete(approved, betaMarker);
+  await deny(alpha, await sendRead(alpha, betaPath), betaMarker);
+
+  await rig.close();
+  await rename(folders[0], folders[0] + '-original');
+  await mkdir(folders[0]);
+  await writeFile(join(folders[0], 'note.txt'), 'SYNTHETIC_REPLACEMENT_READ');
+  const projectsPath = join(rig.profile, 'electron', 'projects.json');
+  const projects = JSON.parse(await readFile(projectsPath, 'utf8'));
+  const legacy = projects.find(project => project.label === beta);
+  assert.ok(legacy.folderIdentity);
+  delete legacy.folderIdentity;
+  await writeFile(projectsPath, JSON.stringify(projects));
+  page = await (await launch()).firstWindow();
+  await select(alpha);
+  await deny(alpha, await sendRead(alpha, 'note.txt'), /SYNTHETIC_REPLACEMENT_READ/);
+  await select(beta);
+  await deny(beta, await sendRead(beta, 'note.txt'), betaMarker);
+});
 
 test('older Canvas never combines its v1 metadata with v2 CSV totals', { timeout: 45000 }, async t => {
   const rig = await setup(t);

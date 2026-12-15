@@ -29,7 +29,7 @@ test('subscriptions and API-key providers are listed with featured ones first', 
   assert.equal(new Set(apiKeys.map(item => item.id)).size, apiKeys.length);
 });
 
-async function bindingResult(t, { baseUrl = 'http://127.0.0.1:9/v1', unattended = '1', provider = 'fixture' } = {}) {
+async function bindingResult(t, { baseUrl = 'http://127.0.0.1:9/v1', unattended = '1', provider = 'fixture', allowProjectReads = false } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'scenix-binding-test-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   await writeFile(join(directory, 'auth.json'), '{}');
@@ -38,21 +38,23 @@ async function bindingResult(t, { baseUrl = 'http://127.0.0.1:9/v1', unattended 
   const module = new URL('../src/agent.mjs', import.meta.url);
   const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `
     import { loadFixtureBinding } from ${JSON.stringify(module.href)};
-    const model = await loadFixtureBinding().then(({ model }) => model.id, () => null);
-    console.log(JSON.stringify(model));
+    const binding = await loadFixtureBinding({ allowProjectReads: ${JSON.stringify(allowProjectReads)} })
+      .then(({ model, diskAccess }) => ({ model: model.id, diskAccess }), () => null);
+    console.log(JSON.stringify(binding));
   `], { env: { HOME: directory, PI_CODING_AGENT_DIR: directory, SCENIX_PROVIDER: provider,
     SCENIX_MODEL: 'fixture', SCENIX_UNATTENDED_TEST: unattended, OPENAI_API_KEY: 'test-only' } });
   return JSON.parse(stdout);
 }
 
 test('production launches and non-fixture providers cannot use the test binding', async t => {
-  assert.equal(await bindingResult(t, { unattended: '0' }), null);
-  assert.equal(await bindingResult(t, { provider: 'openai' }), null);
+  assert.equal(await bindingResult(t, { unattended: '0', allowProjectReads: true }), null);
+  assert.equal(await bindingResult(t, { provider: 'openai', allowProjectReads: true }), null);
 });
 
 test('the unattended binding accepts only the dedicated loopback fixture', async t => {
-  assert.equal(await bindingResult(t), 'fixture');
-  assert.equal(await bindingResult(t, { baseUrl: 'https://example.invalid/v1' }), null);
+  assert.deepEqual(await bindingResult(t), { model: 'fixture', diskAccess: 'ask' });
+  assert.deepEqual(await bindingResult(t, { allowProjectReads: true }), { model: 'fixture', diskAccess: 'allow' });
+  assert.equal(await bindingResult(t, { baseUrl: 'https://example.invalid/v1', allowProjectReads: true }), null);
 });
 
 test('the runtime benchmark has a credential-free startup help path', async () => {

@@ -19,7 +19,7 @@ function textResult(text) {
   return { content: [{ type: 'text', text }], details: {} };
 }
 
-export async function loadFixtureBinding() {
+export async function loadFixtureBinding({ allowProjectReads = false } = {}) {
   if (process.env.SCENIX_UNATTENDED_TEST !== '1' || process.env.SCENIX_PROVIDER !== 'fixture' ||
       process.env.SCENIX_MODEL !== 'fixture' || !process.env.PI_CODING_AGENT_DIR) {
     throw new Error('模型替身只能用于隔离的测试配置。');
@@ -31,17 +31,19 @@ export async function loadFixtureBinding() {
   });
   const model = modelRuntime.getModel('fixture', 'fixture');
   if (!model || new URL(model.baseUrl).hostname !== '127.0.0.1') throw new Error('找不到回环模型替身。');
-  return { agentDir, modelRuntime, model, diskAccess: 'ask' };
+  return { agentDir, modelRuntime, model, diskAccess: allowProjectReads ? 'allow' : 'ask' };
 }
 
 export async function openAgent({
-  cwd, binding, sessionPath, csv, render, dashboard, exportDashboard, sampleEnabled, onText, onPayload, onResponse,
+  cwd, projectFolder, folderIdentity, binding, sessionPath, csv, render, dashboard, exportDashboard, sampleEnabled, onText, onPayload, onResponse,
   requestRead, onA2uiRejected,
 }) {
   const { agentDir, modelRuntime, model, thinkingLevel = 'off', diskAccess } = binding;
   const currentSamples = new Map();
   const toolset = createTools({ csv, render, dashboard, exportDashboard, sampleEnabled });
-  if (diskAccess === 'ask' || diskAccess === 'allow') toolset.tools.push(textReadTool({ cwd, policy: diskAccess, ask: requestRead }));
+  if (diskAccess === 'ask' || diskAccess === 'allow') {
+    toolset.tools.push(textReadTool({ cwd, projectFolder, folderIdentity, policy: diskAccess, ask: requestRead }));
+  }
   const settingsManager = SettingsManager.inMemory({ retry: { enabled: false } });
   const resourceLoader = new DefaultResourceLoader({
     cwd,
