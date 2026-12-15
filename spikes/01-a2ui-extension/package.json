@@ -21,5 +21,8 @@
     "electron": "43.6.0",
     "esbuild": "0.28.2",
     "playwright-core": "1.59.1"
+  },
+  "overrides": {
+    "cross-spawn@7": "7.1.2"
   }
 }
