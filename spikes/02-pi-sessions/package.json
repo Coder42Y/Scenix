@@ -8,5 +8,8 @@
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.6.0",
     "typebox": "1.4.7"
+  },
+  "overrides": {
+    "cross-spawn@7": "7.1.2"
   }
 }
