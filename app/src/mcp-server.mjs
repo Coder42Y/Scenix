@@ -59,6 +59,9 @@ export async function startToolServer() {
     const server = serveTools(session.toolset);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     response.on('close', () => {
+      // Only authenticated requests reach here. A successfully finished HTTP
+      // response does not end a turn; an interrupted request revokes its tools.
+      if (!response.writableFinished) session.onDisconnect?.();
       transport.close();
       server.close();
     });
@@ -73,10 +76,10 @@ export async function startToolServer() {
 
   return {
     address,
-    addSession(toolset) {
+    addSession(toolset, { onDisconnect } = {}) {
       const id = randomUUID();
       const token = randomBytes(24).toString('hex');
-      sessions.set(id, { token, toolset });
+      sessions.set(id, { token, toolset, onDisconnect });
       return {
         url: `${address}/mcp/${id}`,
         token,
