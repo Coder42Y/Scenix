@@ -6,6 +6,13 @@ import { codexRuntime } from './runtimes/codex.mjs';
 import { locateHandoffLauncher, prepareCodexTurn } from './runtimes/codex-handoff.mjs';
 import { createTools } from './tools.mjs';
 import { textReadTool } from './read-policy.mjs';
+import { createApprovalLifetime } from './project-runtime.mjs';
+
+// Host authorization budget, starting at the first authenticated export tool.
+// The pinned launcher's watchdog is independent process cleanup, not the
+// source of this deadline. A candidate must verify that contract separately;
+// a watchdog that can cut off earlier is not synchronized by this budget.
+const isolatedApprovalTimeoutMs = 30_000;
 
 export function openCliWorkspace({ binding, project, profile, getServer, toolOptions, requestRead, onText, isolatedCodex, codexAllowed }) {
   const { id, diskAccess, executable, envPath } = binding;
@@ -13,20 +20,31 @@ export function openCliWorkspace({ binding, project, profile, getServer, toolOpt
   const runtime = (id === 'claude-code' ? claudeRuntime : codexRuntime)({ executable: isolatedCodex?.executable ?? executable });
   const mediated = id === 'claude-code' && diskAccess === 'ask';
   let resumeSessionId;
-  let active;
+  let cancelActive;
   let closed = false;
   return {
     async prompt(prompt, selection, handoff) {
       let temp;
       let mcp;
+      let active;
+      let acceptsTools = false;
       const lifetime = new AbortController();
-      const { signal } = lifetime;
+      const approval = isolatedCodex ? createApprovalLifetime({ timeoutMs: isolatedApprovalTimeoutMs,
+        onStop(cancelRuntime) {
+          acceptsTools = false;
+          mcp?.close();
+          if (cancelRuntime) active?.cancel();
+        },
+      }) : undefined;
+      const signal = approval ? approval.signal : lifetime.signal;
       const work = new Set();
-      const scopedTools = { ...toolOptions, exportDashboard: toolOptions.exportDashboard && (() => toolOptions.exportDashboard(signal)) };
+      const scopedTools = { ...toolOptions, exportDashboard: toolOptions.exportDashboard && (() => {
+        approval?.start();
+        return toolOptions.exportDashboard(signal, approval?.check);
+      }) };
       const tools = createTools(scopedTools);
       if (mediated) tools.tools.push(textReadTool({ cwd: project.folder ?? profile, policy: 'ask', ask: summary => requestRead(summary, signal) }));
       let handoffTurn;
-      let acceptsTools = false;
       try {
         if (handoff && !isolatedCodex) throw new Error('交接需要已验证的隔离 Runtime。');
         if (isolatedCodex) handoffTurn = prepareCodexTurn({ handoff, toolOptions: scopedTools, current: () => !closed && acceptsTools });
@@ -34,10 +52,14 @@ export function openCliWorkspace({ binding, project, profile, getServer, toolOpt
         temp = await mkdtemp(join(profile, 'cli-turn-'));
         mcp = (await getServer()).addSession({ ...toolset, tools: toolset.tools.map(tool => ({ ...tool, async execute(args) {
           if (closed || !acceptsTools) throw new Error('这条请求已结束。');
-          const task = Promise.resolve().then(() => { signal.throwIfAborted(); return tool.execute(args); });
+          const task = Promise.resolve().then(() => {
+            approval?.check();
+            signal.throwIfAborted();
+            return tool.execute(args);
+          });
           work.add(task);
           try { return await task; } finally { work.delete(task); }
-        } })) });
+        } })) }, approval ? { onDisconnect: () => approval.stop() } : undefined);
         let mcpConfigPath;
         if (id === 'claude-code') {
           mcpConfigPath = join(temp, 'mcp.json');
@@ -61,9 +83,11 @@ export function openCliWorkspace({ binding, project, profile, getServer, toolOpt
           effort: selection.effort === 'default' ? undefined : selection.effort,
           resumeSessionId: handoffTurn ? undefined : resumeSessionId,
           handoffOnly: Boolean(handoffTurn),
-          onText: text => { if (!closed) { streamed = true; onText(text); } },
+          onText: text => { if (!closed && !signal.aborted) { streamed = true; onText(text); } },
         });
+        cancelActive = approval ? () => approval.stop() : () => active.cancel();
         const output = await active.result;
+        approval?.check();
         const summary = handoffTurn?.finish();
         if (!handoffTurn) resumeSessionId = output.sessionId;
         if (!closed && !streamed && output.text) onText(output.text);
@@ -73,17 +97,18 @@ export function openCliWorkspace({ binding, project, profile, getServer, toolOpt
         throw new Error('本机 Runtime 未完成请求。请检查登录、网络或工具权限后重试。');
       } finally {
         acceptsTools = false;
-        active = undefined;
-        mcp?.close();
-        // Tool HTTP requests can outlive the subprocess. Abort invalidates
-        // undecided approvals, but a policy write already accepted by the user
-        // settles through the waiting tool before this turn can end.
-        lifetime.abort(new Error('所属请求已结束。'));
+        cancelActive = undefined;
+        // An accepted write settles through its waiting tool; no rollback.
+        if (approval) approval.stop(false);
+        else {
+          mcp?.close();
+          lifetime.abort(new Error('所属请求已结束。'));
+        }
         await Promise.allSettled(work);
         (handoffTurn?.toolset ?? tools).endTurn();
         if (temp) await rm(temp, { recursive: true, force: true }).catch(() => {});
       }
     },
-    dispose() { closed = true; active?.cancel(); },
+    dispose() { closed = true; cancelActive?.(); },
   };
 }
