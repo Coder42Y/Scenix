@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { access, chmod, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { access, chmod, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -8,6 +9,8 @@ import { buildCodexArgs, codexRuntime } from '../src/runtimes/codex.mjs';
 import { buildDashboardHandoff, canvasAnalysisKey, createHandoffSummaryStore, locateHandoffLauncher, prepareCodexTurn } from '../src/runtimes/codex-handoff.mjs';
 import { startToolServer } from '../src/mcp-server.mjs';
 import { openCliWorkspace } from '../src/workspace-runtime.mjs';
+import { createPermissions, writeApprovedExport } from '../src/project-runtime.mjs';
+import { observedCodexChild } from './fixtures/observed-codex-child.mjs';
 
 const schema = [{ name: 'region', type: 'VARCHAR' }, { name: 'orders', type: 'BIGINT' }];
 const handoff = buildDashboardHandoff({ columns: schema, query: { title: '标题', dimension: 'region', metric: 'orders', aggregation: 'sum' } });
@@ -145,6 +148,66 @@ const assert = require('node:assert/strict');
   await assert.rejects(workspace.prompt('Synthetic user prompt', { model: 'default', effort: 'default' }, handoff), /本机 Runtime 未完成/);
   assert.equal(charts.length, 1);
 });
+
+for (const ending of ['disconnect', 'dispose', 'deadline']) {
+  // Exercise the actual host timer, not a launcher timeout or a test abort.
+  test(`isolated workspace ${ending} revokes the pending export before the child exits`, { timeout: ending === 'deadline' ? 45_000 : 8000 }, async t => {
+    const profile = await mkdtemp(join(await realpath(tmpdir()), 'scenix-approval-cli-test-'));
+    const child = await observedCodexChild(profile);
+    t.after(async () => {
+      try { await child.release(); } finally { await rm(profile, { recursive: true, force: true }); }
+    });
+    const legacy = join(profile, 'legacy-codex');
+    await writeFile(legacy, 'unused', { mode: 0o700 });
+    const isolatedCodex = { executable: child.launcher, sha256: createHash('sha256').update(child.script).digest('hex') };
+    const server = await startToolServer();
+    t.after(() => server.close());
+    let session;
+    const ready = Promise.withResolvers();
+    const ask = Promise.withResolvers();
+    const cleared = Promise.withResolvers();
+    const project = { folder: profile, label: 'Synthetic' };
+    const permissions = createPermissions({ path: join(profile, 'trust'), publish(event) {
+      if (event.type === 'approval') {
+        if (event.approval) ask.resolve(event.approval.id);
+        else cleared.resolve(child.alive());
+      }
+    } });
+    const workspace = openCliWorkspace({ binding: { id: 'codex', executable: legacy }, project, profile, codexAllowed: true,
+      isolatedCodex, onText(text) { child.identify(text); ready.resolve(); }, getServer: () => ({
+        addSession(...args) { return session = server.addSession(...args); },
+      }), toolOptions: {
+        exportDashboard: (signal, checkActive) => writeApprovedExport({ permissions, project, filename: 'synthetic.csv',
+          contents: () => 'group,total\na,2\n', signal, checkActive }),
+      } });
+    t.after(() => workspace.dispose());
+    const turn = assert.rejects(workspace.prompt('Synthetic request', { model: 'default', effort: 'default' }), /本机 Runtime 未完成/);
+    // If a readiness assertion fails, avoid leaving a rejected assertion unobserved.
+    void turn.catch(() => {});
+    await Promise.race([ready.promise, turn.then(() => assert.fail('child ended before readiness'))]);
+    const headers = { ...session.headers, 'content-type': 'application/json', accept: 'application/json, text/event-stream' };
+    const list = () => fetch(session.url, { method: 'POST', headers,
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
+    assert.ok((await (await list()).json()).result.tools.some(tool => tool.name === 'export_dashboard_csv'));
+    const client = request(session.url, { method: 'POST', headers }, response => response.resume());
+    client.on('error', () => {});
+    t.after(() => client.destroy());
+    client.end(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'export_dashboard_csv' } }));
+    const id = await Promise.race([ask.promise, turn.then(() => assert.fail('child ended before approval'))]);
+    if (ending === 'disconnect') client.destroy();
+    if (ending === 'dispose') workspace.dispose();
+    const aliveAtRevocation = await cleared.promise;
+    await assert.rejects(permissions.decide({ id, choice: 'always' }), /结束/);
+    await assert.rejects(permissions.decide({ id, choice: 'once' }), /结束/);
+    child.requireAlive(aliveAtRevocation);
+    await child.waitForTerm();
+    await child.release();
+    await child.waitForExit();
+    assert.equal((await list()).status, 404);
+    await turn; // Only synchronizes workspace cleanup; exit was observed independently.
+    assert.deepEqual((await readdir(profile)).sort(), ['exit-gate', 'launcher', 'legacy-codex', 'term-seen']);
+  });
+}
 
 test('Codex policy denies packaged apps before considering the source handoff opt-in', async t => {
   const { resolveCodexPolicy } = await import('../src/runtimes/codex-handoff.mjs');

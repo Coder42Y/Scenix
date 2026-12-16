@@ -7,7 +7,7 @@ import { A2uiClientActionSchema, A2uiMessageListSchema, MessageProcessor } from 
 import { z } from 'zod';
 import { loadFixtureBinding, openAgent } from './agent.mjs';
 import { registeredRootIdentity } from './read-policy.mjs';
-import { createPermissions, createRunQueue } from './project-runtime.mjs';
+import { createPermissions, createRunQueue, writeApprovedExport } from './project-runtime.mjs';
 import { notifyWorkspacePhase } from './workspace-notifications.mjs';
 import { createCsvStore, staleCanvasSource } from './csv-store.mjs';
 import { CsvError } from './csv-runtime.mjs';
@@ -238,14 +238,10 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
     }
   }
 
-  async function exportDashboard(signal) {
+  function exportDashboard(signal, checkActive) {
     const { dataModel } = artifactFor(latestId).snapshot;
     const filename = `scenix-dashboard-${randomUUID().slice(0, 8)}.csv`;
-    await permissions.request(`将仪表盘的聚合结果导出到 ${project.label}/${filename}。`, { signal });
-    if (await realpath(project.folder) !== project.folder) throw new Error('项目文件夹已经变更。');
-    signal?.throwIfAborted();
-    await writeFile(join(project.folder, filename), rowsCsv(dataModel), { flag: 'wx' });
-    return filename;
+    return writeApprovedExport({ permissions, project, filename, contents: () => rowsCsv(dataModel), signal, checkActive });
   }
 
   function verifiedHandoff() {
