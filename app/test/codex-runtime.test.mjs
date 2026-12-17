@@ -52,6 +52,16 @@ test('Codex same-turn schema gate allows approved tools, suppresses samples and 
   assert.equal(changes, 1);
 });
 
+test('an isolated export that has committed settles successfully even if the turn is stopped', async () => {
+  let active = true;
+  const turn = prepareCodexTurn({ current: () => active, toolOptions: {
+    exportDashboard: async () => { active = false; return 'synthetic.csv'; },
+  } });
+  const invoke = () => turn.toolset.tools.find(tool => tool.name === 'export_dashboard_csv').execute({});
+  assert.deepEqual(await invoke(), { text: '已导出仪表盘。' });
+  await assert.rejects(invoke(), /请求已结束/);
+});
+
 test('a gated summary persists locally and only strictly scoped facts from the last two turns are reused', async t => {
   const profile = await mkdtemp(join(tmpdir(), 'scenix-summary-test-'));
   t.after(() => rm(profile, { recursive: true, force: true }));
@@ -103,10 +113,22 @@ test('isolated workspace CLI receives only the local handoff via stdin and can c
   t.after(() => rm(profile, { recursive: true, force: true }));
   const launcher = join(profile, 'launcher');
   const legacy = join(profile, 'legacy-codex');
+  const identity = join(profile, 'fixture-identity');
+  await writeFile(identity, 'qa-codex');
   const script = `#!${process.execPath}
 const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const profileId = readFileSync(${JSON.stringify(identity)}, 'utf8');
 (async () => {
   const args = process.argv.slice(2);
+  if (args[0] === 'scenix-readiness') {
+    assert.equal(process.env.SCENIX_MCP_TOKEN, undefined);
+    console.log(JSON.stringify({version:'0.177.4', auth:'chatgpt', profileId}));
+    return;
+  }
+  assert.equal(process.env.SCENIX_CODEX_PROFILE_ID, profileId);
+  assert.equal(process.env.HOME, undefined);
+  assert.equal(process.env.CODEX_HOME, undefined);
   const mcp = args.find(arg => arg.startsWith('mcp_servers.scenix.url='));
   assert.ok(args.includes('--ephemeral') && args.includes('mcp_servers.scenix.required=true'));
   assert.ok(!args.includes('resume') && !args.join(' ').includes('Synthetic user prompt'));
@@ -133,23 +155,30 @@ const assert = require('node:assert/strict');
   await writeFile(legacy, 'unexpected legacy executable', { mode: 0o700 });
   const pin = createHash('sha256').update(script).digest('hex');
   assert.equal(await locateHandoffLauncher(launcher, '0'.repeat(64)), undefined);
-  const isolatedCodex = await locateHandoffLauncher(launcher, pin);
-  assert.ok(isolatedCodex);
+  const pinned = await locateHandoffLauncher(launcher, pin);
+  assert.ok(pinned);
+  const isolatedCodex = { ...pinned, profileId: 'qa-codex' };
   const server = await startToolServer();
   t.after(() => server.close());
   const charts = [];
-  const workspace = openCliWorkspace({ binding: { id: 'codex', executable: legacy }, project: {}, profile,
+  const { discoverRuntimes } = await import('../src/runtime-discovery.mjs');
+  const binding = (await discoverRuntimes({ directories: [profile], cwd: profile, isolatedCodex })).find(item => item.id === 'codex');
+  assert.equal(binding.executable, await realpath(launcher));
+  const workspace = openCliWorkspace({ binding, project: {}, profile,
     codexAllowed: true, isolatedCodex, getServer: () => server, onText() {}, toolOptions: { dashboard(query) { charts.push(query); return 2; } } });
   t.after(() => workspace.dispose());
   assert.deepEqual(charts, []);
   assert.deepEqual(await workspace.prompt('Synthetic user prompt', { model: 'default', effort: 'default' }, handoff), summary);
   assert.deepEqual(charts, [{ title: 'Monthly', dimension: 'month', metric: 'orders', aggregation: 'sum' }]);
+  await writeFile(identity, 'another-profile');
+  await assert.rejects(workspace.prompt('Synthetic user prompt', { model: 'default', effort: 'default' }, handoff), /本机 Runtime 未完成/);
+  await writeFile(identity, 'qa-codex');
   await writeFile(launcher, '# modified after selection', { mode: 0o700 });
   await assert.rejects(workspace.prompt('Synthetic user prompt', { model: 'default', effort: 'default' }, handoff), /本机 Runtime 未完成/);
   assert.equal(charts.length, 1);
 });
 
-for (const ending of ['disconnect', 'dispose', 'deadline']) {
+for (const ending of ['disconnect', 'dispose', 'deadline', 'revoke', 'revoke-before-write', 'revoke-after-write-start']) {
   // Exercise the actual host timer, not a launcher timeout or a test abort.
   test(`isolated workspace ${ending} revokes the pending export before the child exits`, { timeout: ending === 'deadline' ? 45_000 : 8000 }, async t => {
     const profile = await mkdtemp(join(await realpath(tmpdir()), 'scenix-approval-cli-test-'));
@@ -159,13 +188,17 @@ for (const ending of ['disconnect', 'dispose', 'deadline']) {
     });
     const legacy = join(profile, 'legacy-codex');
     await writeFile(legacy, 'unused', { mode: 0o700 });
-    const isolatedCodex = { executable: child.launcher, sha256: createHash('sha256').update(child.script).digest('hex') };
+    const isolatedCodex = { executable: child.launcher, sha256: createHash('sha256').update(child.script).digest('hex'), profileId: 'qa-codex' };
     const server = await startToolServer();
     t.after(() => server.close());
     let session;
     const ready = Promise.withResolvers();
     const ask = Promise.withResolvers();
     const cleared = Promise.withResolvers();
+    const checking = Promise.withResolvers();
+    const folder = Promise.withResolvers();
+    const exportResult = Promise.withResolvers();
+    void exportResult.promise.catch(() => {});
     const project = { folder: profile, label: 'Synthetic' };
     const permissions = createPermissions({ path: join(profile, 'trust'), publish(event) {
       if (event.type === 'approval') {
@@ -173,12 +206,28 @@ for (const ending of ['disconnect', 'dispose', 'deadline']) {
         else cleared.resolve(child.alive());
       }
     } });
-    const workspace = openCliWorkspace({ binding: { id: 'codex', executable: legacy }, project, profile, codexAllowed: true,
+    const workspace = openCliWorkspace({ binding: { id: 'codex', executable: child.launcher, isolatedProfileId: 'qa-codex' }, project, profile, codexAllowed: true,
       isolatedCodex, onText(text) { child.identify(text); ready.resolve(); }, getServer: () => ({
         addSession(...args) { return session = server.addSession(...args); },
       }), toolOptions: {
-        exportDashboard: (signal, checkActive) => writeApprovedExport({ permissions, project, filename: 'synthetic.csv',
-          contents: () => 'group,total\na,2\n', signal, checkActive }),
+        exportDashboard: async (signal, checkActive, onceOnly) => {
+          try {
+            const result = await writeApprovedExport({ permissions, project, filename: 'synthetic.csv', onceOnly,
+              contents: () => {
+                if (ending === 'revoke-after-write-start') queueMicrotask(() => workspace.revoke());
+                return 'group,total\na,2\n';
+              }, signal, checkActive, resolveFolder: ending === 'revoke-before-write' ? () => {
+                checking.resolve();
+                return folder.promise;
+              } : undefined,
+            });
+            exportResult.resolve(result);
+            return result;
+          } catch (error) {
+            exportResult.reject(error);
+            throw error;
+          }
+        },
       } });
     t.after(() => workspace.dispose());
     const turn = assert.rejects(workspace.prompt('Synthetic request', { model: 'default', effort: 'default' }), /本机 Runtime 未完成/);
@@ -196,6 +245,15 @@ for (const ending of ['disconnect', 'dispose', 'deadline']) {
     const id = await Promise.race([ask.promise, turn.then(() => assert.fail('child ended before approval'))]);
     if (ending === 'disconnect') client.destroy();
     if (ending === 'dispose') workspace.dispose();
+    if (ending === 'revoke') workspace.revoke();
+    if (ending === 'revoke-before-write' || ending === 'revoke-after-write-start') {
+      await permissions.decide({ id, choice: 'once' });
+      if (ending === 'revoke-before-write') {
+        await checking.promise;
+        workspace.revoke();
+        folder.resolve(profile);
+      }
+    }
     const aliveAtRevocation = await cleared.promise;
     await assert.rejects(permissions.decide({ id, choice: 'always' }), /结束/);
     await assert.rejects(permissions.decide({ id, choice: 'once' }), /结束/);
@@ -205,7 +263,10 @@ for (const ending of ['disconnect', 'dispose', 'deadline']) {
     await child.waitForExit();
     assert.equal((await list()).status, 404);
     await turn; // Only synchronizes workspace cleanup; exit was observed independently.
-    assert.deepEqual((await readdir(profile)).sort(), ['exit-gate', 'launcher', 'legacy-codex', 'term-seen']);
+    const committed = ending === 'revoke-after-write-start';
+    if (committed) assert.equal(await exportResult.promise, 'synthetic.csv');
+    else await assert.rejects(exportResult.promise, /结束|作废/);
+    assert.deepEqual((await readdir(profile)).sort(), ['exit-gate', 'launcher', 'legacy-codex', ...(committed ? ['synthetic.csv'] : []), 'term-seen']);
   });
 }
 
@@ -218,12 +279,14 @@ test('Codex policy denies packaged apps before considering the source handoff op
   await writeFile(launcher, script, { mode: 0o700 });
   const pin = createHash('sha256').update(script).digest('hex');
   const env = { SCENIX_CODEX_HANDOFF_ACCEPTANCE: '1', SCENIX_CODEX_HANDOFF_LAUNCHER: launcher,
-    SCENIX_CODEX_HANDOFF_LAUNCHER_SHA256: pin };
+    SCENIX_CODEX_HANDOFF_LAUNCHER_SHA256: pin, SCENIX_CODEX_HANDOFF_PROFILE_ID: 'qa-codex' };
   const source = { isPackaged: false, platform: 'linux', arch: 'arm64', env };
   for (const platform of ['darwin', 'linux']) {
     assert.deepEqual(await resolveCodexPolicy({ ...source, isPackaged: true, platform }), { codexAllowed: false });
   }
-  assert.deepEqual(await resolveCodexPolicy(source), { codexAllowed: true, isolatedCodex: { executable: await realpath(launcher), sha256: pin } });
+  assert.deepEqual(await resolveCodexPolicy(source), { codexAllowed: true,
+    isolatedCodex: { executable: await realpath(launcher), sha256: pin, profileId: 'qa-codex' } });
+  assert.deepEqual(await resolveCodexPolicy({ ...source, env: { ...env, SCENIX_CODEX_HANDOFF_PROFILE_ID: '' } }), { codexAllowed: false });
   assert.deepEqual(await resolveCodexPolicy({ ...source, env: { ...env, SCENIX_CODEX_HANDOFF_LAUNCHER_SHA256: '0'.repeat(64) } }),
     { codexAllowed: false });
   for (const options of [{ env: {} }, { arch: 'x64' }, { platform: 'darwin' }]) {

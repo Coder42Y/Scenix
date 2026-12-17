@@ -14,6 +14,10 @@ export async function observedCodexChild(profile) {
   const term = join(profile, 'term-seen');
   const script = `#!${process.execPath}
 const { watch, writeFileSync } = require('node:fs');
+if (process.argv[2] === 'scenix-readiness') {
+  console.log(JSON.stringify({ version: '0.177.4', auth: 'chatgpt', profileId: 'qa-codex' }));
+  process.exit(0);
+}
 const watcher = watch(${JSON.stringify(gate)}, () => watcher.close());
 process.on('SIGTERM', () => writeFileSync(${JSON.stringify(term)}, 'TERM'));
 process.stdin.resume();

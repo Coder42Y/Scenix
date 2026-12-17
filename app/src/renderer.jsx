@@ -57,6 +57,7 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
   const sessionsOpen = !fullscreen && (floatingSessions ? drawer : wideSessions);
   const chatCovered = Boolean(selected) && (fullscreen || overlay);
   const canImport = restored && !busy;
+  const revocableCodexApproval = approval?.onceOnly && runtimeOptions?.selection?.id === 'codex';
 
   async function execute(label, operation, reportError = setError) {
     if (lock.current) return;
@@ -378,8 +379,10 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
               {!empty && <DataPicker label="导入 CSV" accept={dataFiles} disabled={!canImport} onPick={importCsv}>导入 CSV / Excel</DataPicker>}
               {dataset && <span className="source"><strong>{dataset.name}</strong><span>{dataset.rowCount.toLocaleString()} 行 · 本地数据</span></span>}
               {hasSavedCanvas && <button className="secondary open-saved" type="button" disabled={Boolean(busy)} onClick={openSavedCanvas}>打开已保存的 Canvas</button>}
-              {trusted && <button className="secondary" type="button" disabled={Boolean(busy)} onClick={() => {
-                void execute('正在恢复审批', () => window.scenix.request(workspaceId, { kind: 'permission-revoke' }));
+              {trusted && <button className="secondary" type="button" disabled={Boolean(busy) && !revocableCodexApproval} onClick={() => {
+                const revoke = () => window.scenix.request(workspaceId, { kind: 'permission-revoke' });
+                if (revocableCodexApproval) void revoke().catch(failure => setError(cleanError(failure)));
+                else void execute('正在恢复审批', revoke);
               }}>恢复逐次审批</button>}
             </div>
             {busy && !panelPending && <p role="status">{approval ? '等待审批' : busy}</p>}

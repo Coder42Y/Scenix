@@ -1,7 +1,8 @@
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { access, readFile, realpath, stat } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
+import { dirname, isAbsolute } from 'node:path';
 import Type from 'typebox';
 import { z } from 'zod';
 import { createTools } from '../tools.mjs';
@@ -61,6 +62,31 @@ export async function locateHandoffLauncher(path, sha256) {
   } catch { return undefined; }
 }
 
+export const isolatedCodexEnv = Object.freeze({ PATH: '/usr/bin:/bin', LANG: 'C.UTF-8' });
+const profileIdSchema = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
+const readinessSchema = z.strictObject({
+  version: z.string().regex(/^\d+\.\d+\.\d+$/),
+  auth: z.literal('chatgpt'),
+  profileId: profileIdSchema,
+});
+
+// This is the reviewed launcher's local readiness operation, not a native
+// login-status command. The launcher owns the private storage and must bind
+// the returned opaque label to the identity it actually uses at exec.
+export async function probeHandoffLauncher({ executable, sha256, profileId }, { signal } = {}) {
+  if (!executable || !profileIdSchema.safeParse(profileId).success || signal?.aborted) return undefined;
+  const pinned = async () => (await locateHandoffLauncher(executable, sha256))?.executable === executable;
+  if (!(await pinned()) || signal?.aborted) return undefined;
+  const reply = await new Promise(resolve => execFile(executable, ['scenix-readiness'], {
+    cwd: dirname(executable), env: isolatedCodexEnv, timeout: 3500, killSignal: 'SIGKILL', maxBuffer: 4096, signal,
+  }, (error, stdout, stderr) => resolve(!error && !stderr ? stdout : undefined)));
+  if (!reply || !(await pinned()) || signal?.aborted) return undefined;
+  try {
+    const ready = readinessSchema.parse(JSON.parse(reply));
+    if (ready.profileId === profileId) return ready;
+  } catch { /* Invalid readiness is never an affirmative result. */ }
+}
+
 export async function resolveCodexPolicy({ isPackaged, platform, arch, env }) {
   // Candidate packages must not even probe the local Codex executable.
   if (isPackaged) return { codexAllowed: false };
@@ -68,8 +94,10 @@ export async function resolveCodexPolicy({ isPackaged, platform, arch, env }) {
     return { codexAllowed: true };
   }
   // Handoff acceptance must never fall back to the ordinary CLI adapter.
-  const isolatedCodex = await locateHandoffLauncher(env.SCENIX_CODEX_HANDOFF_LAUNCHER, env.SCENIX_CODEX_HANDOFF_LAUNCHER_SHA256);
-  return isolatedCodex ? { codexAllowed: true, isolatedCodex } : { codexAllowed: false };
+  const profile = profileIdSchema.safeParse(env.SCENIX_CODEX_HANDOFF_PROFILE_ID);
+  if (!profile.success) return { codexAllowed: false };
+  const pinned = await locateHandoffLauncher(env.SCENIX_CODEX_HANDOFF_LAUNCHER, env.SCENIX_CODEX_HANDOFF_LAUNCHER_SHA256);
+  return pinned ? { codexAllowed: true, isolatedCodex: { ...pinned, profileId: profile.data } } : { codexAllowed: false };
 }
 
 const summaryParameters = Type.Object({
@@ -127,8 +155,11 @@ export function prepareCodexTurn({ handoff, current, toolOptions }) {
     inFlight = work;
     try {
       const result = await work;
+      // Once wx has started, report its actual result if this request is
+      // still reachable. Revocation closes the route, not the admitted write.
+      if (tool.name === 'export_dashboard_csv') return { text: '已导出仪表盘。' };
       checkCurrent();
-      return tool.name === 'export_dashboard_csv' ? { text: '已导出仪表盘。' } : result;
+      return result;
     } catch {
       throw new Error('Scenix 工具未完成。');
     } finally { inFlight = undefined; }

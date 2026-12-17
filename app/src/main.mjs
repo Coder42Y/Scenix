@@ -238,10 +238,10 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
     }
   }
 
-  function exportDashboard(signal, checkActive) {
+  function exportDashboard(signal, checkActive, onceOnly) {
     const { dataModel } = artifactFor(latestId).snapshot;
     const filename = `scenix-dashboard-${randomUUID().slice(0, 8)}.csv`;
-    return writeApprovedExport({ permissions, project, filename, contents: () => rowsCsv(dataModel), signal, checkActive });
+    return writeApprovedExport({ permissions, project, filename, contents: () => rowsCsv(dataModel), signal, checkActive, onceOnly });
   }
 
   function verifiedHandoff() {
@@ -269,7 +269,12 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
     const value = requestSchema.parse(input);
     if (value.kind === 'permission-decision') return await permissions.decide(value);
     if (value.kind === 'permission-status') return await permissions.trusted();
-    if (value.kind === 'permission-revoke') return await permissions.revoke();
+    if (value.kind === 'permission-revoke') {
+      // Stop the isolated turn before any asynchronous trust-file update. A
+      // decision already consumed but not yet at wx is checked by the same signal.
+      if (isolatedCodex) agents.get('codex')?.revoke();
+      return await permissions.revoke();
+    }
     const choices = runtimeChoices();
     selection ??= choices[0];
     if (value.kind === 'runtime-options') {
@@ -507,7 +512,7 @@ app.whenReady().then(async () => {
   const { codexAllowed, isolatedCodex } = await resolveCodexPolicy({
     isPackaged: app.isPackaged, platform: process.platform, arch: process.arch, env: process.env,
   });
-  const discover = () => discoverRuntimes({ codexAllowed, ...(unattended && {
+  const discover = () => discoverRuntimes({ codexAllowed, isolatedCodex, ...(unattended && {
     directories: process.env.SCENIX_FIXTURE_CLI_DIR ? [process.env.SCENIX_FIXTURE_CLI_DIR] : [], cwd: profile,
   }) });
   const onboarding = await createOnboarding({ path: join(profile, 'onboarding.json'), credentials, builtin, discover });
