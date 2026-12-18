@@ -1,4 +1,5 @@
 import { useContext, useEffect, useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { A2uiSurface } from '@a2ui/react';
 import { MessageProcessor } from '@a2ui/web_core/v0_9';
@@ -6,14 +7,36 @@ import { Chart, Filter } from './charts.jsx';
 import { makeCatalog } from './catalog.mjs';
 import { ArtifactCard, ArtifactPanel, ArtifactProgress } from './artifact.jsx';
 import { BuiltinRecovery, Startup } from './onboarding.jsx';
-import { ChatEmpty, Composer, DataPicker, Icon, RuntimeControl, useMedia } from './workbench.jsx';
+import { ChatEmpty, Composer, DataPicker, Icon, RuntimeControl, useMedia, windows } from './workbench.jsx';
 import './styles.css';
+
+// Windows assets are included by package-windows only, including their font licenses.
+if (windows) {
+  const css = document.createElement('link');
+  css.rel = 'stylesheet';
+  css.href = './windows/shell.css';
+  document.head.append(css);
+}
+
+// Native view transitions can animate the outgoing panel without keeping a second,
+// focusable copy of it mounted. Hidden windows and reduced motion are immediate.
+function changeLayout(update) {
+  if (!windows || document.hidden || !document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    update();
+    return;
+  }
+  document.startViewTransition(() => flushSync(update));
+}
 
 const dataFiles = '.csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const initialControls = { replacement: null, notice: '' };
-const cleanError = error => error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
+// Only adapt instruction words in host feedback. Keep requests and model text intact.
+const feedback = message => windows && typeof message === 'string'
+  ? message.replace(/(^|[，。])请(?=重试|重新|检查|先|选择|使用|等待|将 CSV)/g, '$1')
+  : message;
+const cleanError = error => feedback(error.message.replace(/^Error invoking remote method '[^']+': Error: /, ''));
 
-function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSessions, renderSessions }) {
+function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSessions, renderSessions, setLocalHeading }) {
   const small = useMedia('(max-width: 720px)');
   const medium = useMedia('(max-width: 1100px)');
   const overlay = useMedia('(max-width: 860px)');
@@ -50,6 +73,7 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
   const thread = useRef(null);
   const body = useRef(null);
   const sessionButton = useRef(null);
+  const attachment = useRef(null);
   const sessionsId = useId();
   const seenActivation = useRef(activation);
   const attempts = useRef(new Map());
@@ -148,7 +172,7 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
       ))); break;
       case 'surface': applySurfaces([event]); break;
       case 'artifact-progress':
-        setProgress(previous => new Map(previous).set(event.turnId, { status: event.status, error: event.error }));
+        setProgress(previous => new Map(previous).set(event.turnId, { status: event.status, error: feedback(event.error) }));
         break;
       case 'artifact': {
         const { artifact } = event;
@@ -199,30 +223,40 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
   useEffect(() => { if (!floatingSessions || !active) setDrawer(false); }, [floatingSessions, active]);
 
   function toggleSessions() {
-    if (floatingSessions) setDrawer(!drawer);
-    else toggleWideSessions();
+    changeLayout(() => {
+      if (floatingSessions) setDrawer(!drawer);
+      else toggleWideSessions();
+    });
   }
 
   function openArtifact(id) {
     if (id === selectedId) return;
-    setSelectedId(id);
-    setControls(initialControls);
-    setPanelError(null);
-    setDrawer(false);
-    if (overlay && !selected) requestAnimationFrame(() => body.current?.querySelector('.artifact-panel .icon-button')?.focus());
+    const reveal = () => {
+      setSelectedId(id);
+      setControls(initialControls);
+      setPanelError(null);
+      setDrawer(false);
+      if (overlay && !selected) requestAnimationFrame(() => body.current?.querySelector('.artifact-panel .icon-button')?.focus());
+    };
+    if (selected) reveal();
+    else changeLayout(reveal);
   }
 
   function closeArtifact() {
     const card = [...body.current.querySelectorAll('[data-artifact-id]')].find(button => button.dataset.artifactId === selectedId);
-    setSelectedId(null);
-    setFullscreen(false);
-    setDrawer(false);
-    requestAnimationFrame(() => (card ?? body.current?.querySelector('.open-saved'))?.focus());
+    changeLayout(() => {
+      setSelectedId(null);
+      setFullscreen(false);
+      setDrawer(false);
+      requestAnimationFrame(() => (card ?? body.current?.querySelector('.open-saved'))?.focus());
+    });
   }
 
   function toggleFullscreen() {
-    setDrawer(false);
-    setFullscreen(value => !value);
+    changeLayout(() => {
+      setDrawer(false);
+      setFullscreen(value => !value);
+    });
   }
 
   useEffect(() => {
@@ -319,6 +353,9 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
   };
 
   const title = turns[0]?.question.split('\n')[0].slice(0, 80) || 'Scenix';
+  useEffect(() => {
+    if (windows && workspaceId === 'local') setLocalHeading(turns.length ? title : '');
+  }, [workspaceId, title, turns.length, setLocalHeading]);
   const empty = turns.length === 0 && !dataset;
   return <div className="workspace" onDragOver={event => {
     if (event.dataTransfer.types.includes('Files')) event.preventDefault();
@@ -349,17 +386,21 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
           }}>
           <div className="thread" ref={thread} aria-label="对话">
             <div className={`conversation${empty ? ' conversation-empty' : ''}`}>
-              {empty && <ChatEmpty dragging={dragging} canImport={canImport} accept={dataFiles} onImport={importCsv} />}
+              {empty && <ChatEmpty inputRef={attachment} dragging={dragging} canImport={canImport} accept={dataFiles} onImport={importCsv} />}
               {turns.map(turn => {
                 const status = progress.get(turn.id);
                 const attempt = attempts.current.get(turn.id);
-                return <section className="turn" key={turn.id}>
+                const results = artifacts.filter(item => item.turnId === turn.id);
+                return <section className="turn" key={turn.id} data-live={windows && attempt ? 'true' : undefined}>
                   <p className="question">{turn.question}</p>
+                  {windows && results.length > 0 && <div className="tool-result">
+                    <Icon name="check" />本地汇总 · {results[0].source.name}
+                  </div>}
                   {turn.answer && <p className="answer">{turn.answer}</p>}
                   {surfaces.filter(surface => owners.get(surface.id) === turn.id).map(surface => (
                     <fieldset key={surface.id} data-surface-id={surface.id} disabled={Boolean(busy)}><A2uiSurface surface={surface} /></fieldset>
                   ))}
-                  {artifacts.filter(item => item.turnId === turn.id).map(item => <ArtifactCard key={item.id} artifact={item}
+                  {results.map(item => <ArtifactCard key={item.id} artifact={item}
                     active={selectedId === item.id} disabled={Boolean(busy)} onOpen={() => openArtifact(item.id)} />)}
                   {status && <ArtifactProgress progress={status} busy={Boolean(busy)} retry={attempt && (() => send(attempt.input, attempt.label))} />}
                 </section>;
@@ -374,11 +415,14 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
               </fieldset>}
             </div>
           </div>
-          <Composer draft={draft} setDraft={setDraft} prompt={dataset ? '按类别汇总这份数据，找出异常变化' : '看看这份数据里有哪些值得关注的变化'}
+          <Composer draft={draft} setDraft={setDraft}
+            attachment={windows && <DataPicker inputRef={attachment} label="导入 CSV" accept={dataFiles} disabled={!canImport} onPick={importCsv}>
+              <Icon name="plus" />附件
+            </DataPicker>} prompt={dataset ? '按类别汇总这份数据，找出异常变化' : '看看这份数据里有哪些值得关注的变化'}
             ready={restored} busy={Boolean(busy) || runtimeChanging} submit={submit}>
             <div className="composer-tools">
-              {!empty && <DataPicker label="导入 CSV" accept={dataFiles} disabled={!canImport} onPick={importCsv}>导入 CSV / Excel</DataPicker>}
-              {dataset && <span className="source"><strong>{dataset.name}</strong><span>{dataset.rowCount.toLocaleString()} 行 · 本地数据</span></span>}
+              {!windows && !empty && <DataPicker label="导入 CSV" accept={dataFiles} disabled={!canImport} onPick={importCsv}>导入 CSV / Excel</DataPicker>}
+              {dataset && <span className="source" title={windows ? dataset.name : undefined}>{windows && <Icon name="sheet" />}<strong>{dataset.name}</strong><span>{dataset.rowCount.toLocaleString()} 行 · 本地数据</span></span>}
               {hasSavedCanvas && <button className="secondary open-saved" type="button" disabled={Boolean(busy)} onClick={openSavedCanvas}>打开已保存的 Canvas</button>}
               {(trusted || revocableScope) && <button className="secondary" type="button" disabled={Boolean(busy) && !revocableScope} onClick={() => {
                 const revoke = () => window.scenix.request(workspaceId, { kind: 'permission-revoke', ...(revocableScope && { scope: revocableScope }) });
@@ -404,6 +448,7 @@ const labels = { queued: '排队', running: '运行中', awaiting: '待审批', 
 function App() {
   const [wideSessions, setWideSessions] = useState(true);
   const [projects, setProjects] = useState([]);
+  const [localHeading, setLocalHeading] = useState('');
   const [selection, setSelection] = useState({ id: 'local', activation: 0 });
   const [phases, setPhases] = useState(new Map());
   const [error, setError] = useState('');
@@ -440,11 +485,12 @@ function App() {
 
   function renderSessions({ id, open, floating, close }) {
     return <nav id={id} className={`projects${floating ? ' projects-floating' : ''}`} hidden={!open} aria-label="会话">
-      <button type="button" className="secondary new-project" disabled={choosing} onClick={create}>新建对话</button>
+      <button type="button" className="secondary new-project" disabled={choosing} onClick={create}>{windows && <Icon name="plus" />}新建对话</button>
       {projects.map(project => <button type="button" key={project.id} aria-current={selection.id === project.id ? 'true' : undefined}
         onClick={() => { close(); activate(project.id); }}>
-        <span>{project.label}</span>
-        {phases.has(project.id) && <small data-phase={phases.get(project.id)}>{labels[phases.get(project.id)]}</small>}
+        <span>{windows && project.id === 'local' && localHeading ? localHeading : project.label}</span>
+        {phases.has(project.id) ? <small data-phase={phases.get(project.id)}>{labels[phases.get(project.id)]}</small>
+          : windows && <small aria-hidden="true">空闲</small>}
       </button>)}
       {error && <p role="alert">{error}</p>}
     </nav>;
@@ -453,7 +499,7 @@ function App() {
   return <div className={`shell${window.scenix.platform === 'darwin' ? ' mac-window' : ''}`}>
     {projects.length === 0 && <main className="startup">{error ? <p role="alert">{error}</p> : <p>正在打开 Scenix…</p>}</main>}
     {projects.map(project => <section key={project.id} className="project-pane" hidden={selection.id !== project.id} aria-label={project.label}>
-      <Workspace workspaceId={project.id} active={selection.id === project.id} activation={selection.activation}
+      <Workspace setLocalHeading={setLocalHeading} workspaceId={project.id} active={selection.id === project.id} activation={selection.activation}
         wideSessions={wideSessions} toggleWideSessions={() => setWideSessions(open => !open)} renderSessions={renderSessions} />
     </section>)}
   </div>;

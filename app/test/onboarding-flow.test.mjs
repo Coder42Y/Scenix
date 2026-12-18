@@ -195,8 +195,16 @@ else process.stdin.once('data', async () => {
   await send(page, '旧轮');
   await page.getByRole('button', { name: /^审批测试图表/ }).waitFor();
   await pane.getByRole('button', { name: 'Claude Code Runtime' }).click();
-  const picker = page.getByRole('combobox', { name: 'Runtime', exact: true });
-  await picker.selectOption('codex', { timeout: 4500 });
+  const pickRuntime = async id => {
+    if (process.platform !== 'win32') {
+      return page.getByRole('combobox', { name: 'Runtime', exact: true }).selectOption(id, { timeout: 4500 });
+    }
+    // Selection is controlled by the main process. Wait for its IPC acknowledgement.
+    const name = id === 'codex' ? 'Codex' : 'Claude Code';
+    await page.getByRole('radio', { name, exact: true }).click({ timeout: 4500 });
+    await page.getByRole('radio', { name, exact: true, checked: true }).waitFor();
+  };
+  await pickRuntime('codex');
   const pending = page.getByText(/本轮完成后切换/);
   await pending.waitFor();
   if (crashed) {
@@ -211,9 +219,9 @@ else process.stdin.once('data', async () => {
   await writeFile(release, 'go');
   const approval = page.getByRole('group', { name: '操作审批' });
   await approval.waitFor();
-  await picker.selectOption('claude-code');
+  await pickRuntime('claude-code');
   await pending.waitFor({ state: 'hidden' });
-  await picker.selectOption('codex');
+  await pickRuntime('codex');
   await pending.waitFor();
   await page.getByText('待切换至：Codex', { exact: true }).waitFor();
   assert.equal(await pane.getByRole('alert').count(), 0);
@@ -339,9 +347,17 @@ else {
   assert.equal(await page.getByRole('heading', { name: '选择 Runtime' }).count(), 0);
   await page.getByRole('button', { name: 'Claude Code Runtime' }).click();
   const runtime = page.getByRole('dialog', { name: 'Runtime' });
-  assert.equal(await runtime.getByRole('combobox', { name: '思考强度' }).inputValue(), 'high');
-  await runtime.getByRole('combobox', { name: '思考强度' }).selectOption('low');
-  await runtime.getByText(/思考：低/).waitFor();
+  if (process.platform === 'win32') {
+    const levels = runtime.getByRole('radiogroup', { name: '思考强度' });
+    assert.equal(await levels.getByRole('radio', { name: '高', exact: true }).isChecked(), true);
+    await levels.getByRole('radio', { name: '低', exact: true }).click();
+    await levels.getByRole('radio', { name: '低', exact: true, checked: true }).waitFor();
+    await page.getByRole('button', { name: 'Claude Code Runtime' }).getByText(/· 低/).waitFor();
+  } else {
+    assert.equal(await runtime.getByRole('combobox', { name: '思考强度' }).inputValue(), 'high');
+    await runtime.getByRole('combobox', { name: '思考强度' }).selectOption('low');
+    await runtime.getByText(/思考：低/).waitFor();
+  }
   await runtime.getByRole('button', { name: '收起' }).click();
   await send(page, '切换后的消息');
   const secondTurn = page.locator('.turn').filter({ hasText: '切换后的消息' });
@@ -412,6 +428,13 @@ test('C onboarding renders prototype marks and local type without enabling unava
   assert.ok(typography.faces.includes('JetBrains Mono'));
   assert.equal(typography.width, 430);
   assert.equal(typography.scrollWidth, typography.clientWidth);
+  if (process.platform === 'win32') {
+    for (const [width, height] of [[1266, 728], [1024, 650], [430, 580]]) {
+      await page.setViewportSize({ width, height });
+      const rect = await page.getByRole('button', { name: '下一步' }).boundingBox();
+      assert.ok(rect.y >= 0 && rect.y + rect.height <= height, 'Setup action visible at ' + width + '×' + height);
+    }
+  }
   for (const name of ['Claude Code', 'Codex', 'AGY', 'Pi']) {
     const input = page.getByRole('checkbox', { name: new RegExp(`^${name}\\b`) });
     assert.equal(await input.isDisabled(), true);

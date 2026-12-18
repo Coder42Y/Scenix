@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Notification, safeStorage, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, safeStorage, shell } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
@@ -71,7 +71,9 @@ function csvCell(value) {
 
 function artifactView({ id, turnId, snapshot }, version) {
   const { query, source, tree, dataModel } = snapshot;
-  return { id, turnId, version, title: query.title, source: sourceDetails(source), tree, dataModel };
+  return { id, turnId, version, title: query.title, source: sourceDetails(source), tree, dataModel,
+    ...(process.platform === 'win32' && { dimension: query.dimension, metric: query.metric, aggregation: query.aggregation }),
+  };
 }
 
 function rowsCsv({ rows }) {
@@ -484,7 +486,14 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
 }
 
 app.whenReady().then(async () => {
+  // Keep native Windows caption buttons in the same row as the workbench toolbar.
+  const caption = () => ({
+    height: 52,
+    color: nativeTheme.shouldUseDarkColors ? '#141414' : '#fefefe',
+    symbolColor: nativeTheme.shouldUseDarkColors ? '#f2f2f2' : '#171717',
+  });
   const window = new BrowserWindow({
+    ...(process.platform === 'win32' && { titleBarStyle: 'hidden', titleBarOverlay: caption(), autoHideMenuBar: true }),
     width: 1280,
     height: 790,
     ...(process.platform === 'darwin' && { titleBarStyle: 'hiddenInset' }),
@@ -501,6 +510,11 @@ app.whenReady().then(async () => {
       backgroundThrottling: !unattended,
     },
   });
+  if (process.platform === 'win32') {
+    const updateCaption = () => window.setTitleBarOverlay(caption());
+    nativeTheme.on('updated', updateCaption);
+    window.once('closed', () => nativeTheme.off('updated', updateCaption));
+  }
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => event.preventDefault());
   const projects = new Map();

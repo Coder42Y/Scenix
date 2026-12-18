@@ -21,6 +21,16 @@ export function ChartView({ specJson, values }) {
   useEffect(() => {
     let active = true;
     const spec = JSON.parse(specJson);
+    // A dashboard panel already labels the axes in its heading. Keep the field
+    // titles on the encodings so the SVG retains accessible data descriptions.
+    const panel = window.scenix.platform === 'win32' && spec.mark?.type === 'bar'
+      && spec.encoding?.x?.field === 'label' && spec.encoding?.y?.field === 'value';
+    if (panel) {
+      spec.encoding.x.axis = { title: null, labelAngle: 0, labelOverlap: 'greedy', labelLimit: 100 };
+      spec.encoding.y.axis = { title: null };
+      spec.encoding.y.stack = null;
+      spec.mark.cornerRadiusEnd = 4;
+    }
     let embedded;
     setError('');
     const pending = embed(container.current, spec, {
@@ -34,10 +44,11 @@ export function ChartView({ specJson, values }) {
         axis: {
           labelColor: 'var(--text-muted)', titleColor: 'var(--text)', gridColor: 'var(--border)',
           domainColor: 'var(--text-muted)', tickColor: 'var(--text-muted)',
+          ...(panel && { ticks: false, domain: false, labelPadding: 8, labelFont: 'JetBrains Mono', labelFontSize: 11 }),
         },
         title: { color: 'var(--text)' },
         legend: { labelColor: 'var(--text-muted)', titleColor: 'var(--text)' },
-        view: { stroke: 'var(--border)' },
+        view: { stroke: panel ? null : 'var(--border)' },
       },
     });
     pending.then(

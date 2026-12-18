@@ -48,6 +48,10 @@ npm start
 
 ## Windows x64 本地测试版
 
+首启使用绿色的 C 版引导。进入会话后，工作台按[主界面设计](../docs/design/shell/DESIGN.md)显示明暗主题，窗口右上角保留 Windows 原生控件。[展示页源码](../docs/design/shell/design.src/)用于核对界面，示例会话和示例数字不随应用启动。Windows 额外样式和[离线字体](./windows/fonts/README.md)位于 `app/windows/`，仅 Windows 加载，macOS 打包范围不变。
+
+可从首页拖入文件，也可用输入框左下角的「附件」。产生图表后，点击回复中的卡片进入分屏。再点「全屏」，连续按两次 `Esc` 可逐级返回分屏和对话。面板根据当前分组显示真实的汇总指标，筛选或刷新后同步更新。
+
 安装版使用 `out/Scenix-0.1.0-Windows-x64-Setup.exe`，默认安装在当前用户的 `%LOCALAPPDATA%\Programs\Scenix`，可从开始菜单启动。免安装版请解压完整的 `out/Scenix-0.1.0-Windows-x64.zip`，再运行 `Scenix-win32-x64\Scenix.exe`。保留同目录的 `resources` 和 DLL。两个版本都应包含 Python、DuckDB 和 openpyxl，最终用户无需安装 uv。当前测试包未使用 Windows 代码签名证书。
 
 初次使用可选「Scenix 内置」。系统凭据保护使用 Electron `safeStorage`。Windows 的本机工具查找支持 PATH 中的原生 EXE 和带有标准入口文件与 Node.js 的 Claude Code、Codex npm 安装。应用不会直接执行未知的批处理脚本。

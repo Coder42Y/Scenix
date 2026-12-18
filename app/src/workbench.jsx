@@ -1,8 +1,15 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { chooseModel, effortLabel, runtimeLabel } from './onboarding.jsx';
 
+import { OnboardingIcon } from './onboarding-art.jsx';
+
+export const windows = window.scenix.platform === 'win32';
+
 // Lucide outlines; kept inline so the shell has no icon or network dependency.
 const icons = {
+  plus: <path d="M5 12h14M12 5v14" />,
+  send: <path d="m5 12 7-7 7 7M12 19V5" />,
+  sheet: <><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5M8 13h2M14 13h2M8 17h2M14 17h2" /></>,
   sessions: <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 3v18" /></>,
   chevron: <path d="m6 9 6 6 6-6" />,
   check: <path d="m20 6-11 11-5-5" />,
@@ -17,7 +24,9 @@ const icons = {
 
 export function Icon({ name }) {
   return <svg className="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-    strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">{icons[name]}</svg>;
+    strokeWidth={windows ? 1.8 : 1.75} strokeLinecap="round" strokeLinejoin="round">
+    {windows && name === 'chart' ? <path d="M5 21v-6M12 21V3M19 21V9" /> : icons[name]}
+  </svg>;
 }
 
 export function useMedia(query) {
@@ -66,23 +75,24 @@ export function RuntimeControl({ options, changing, onChange, onRecoverBuiltin }
       <button type="button" ref={trigger} className="runtime-chip" aria-label={label === 'Runtime' ? label : `${label} Runtime`} aria-haspopup="dialog"
         aria-description={pending ?? (onRecoverBuiltin ? 'Scenix 内置需要恢复' : undefined)}
         aria-expanded={open} aria-controls={open ? popupId : undefined} onClick={() => setOpen(!open)}>
-        {label} {pending ? <span className="runtime-pending" aria-hidden="true">本轮完成后切换</span> : selected && <small>{currentModel?.label ?? selected.model}</small>} {onRecoverBuiltin && <span aria-hidden="true">· 内置待恢复</span>} <Icon name="chevron" />
+        {label} {pending ? <span className="runtime-pending" aria-hidden="true">本轮完成后切换</span> : selected && <small>{currentModel?.label ?? selected.model}{windows && selected.effort !== 'default' && selected.effort !== 'off' && ` · ${effortLabel[selected.effort]}`}</small>} {onRecoverBuiltin && <span aria-hidden="true">· 内置待恢复</span>} <Icon name="chevron" />
       </button>
       {open && (
         <section id={popupId} className="runtime-popover" role="dialog" aria-label="Runtime">
           <div className="popover-heading">
             <span>Runtime</span>
-            <button type="button" className="secondary" onClick={() => {
+            <button type="button" className="secondary" aria-label="收起" onClick={() => {
               setOpen(false);
               trigger.current?.focus();
-            }}>收起</button>
+            }}>{windows ? <Icon name="close" /> : '收起'}</button>
           </div>
           {onRecoverBuiltin && <button type="button" className="secondary" onClick={() => {
             setOpen(false);
             trigger.current?.focus();
             onRecoverBuiltin();
           }}>恢复 Scenix 内置</button>}
-          {selected && choice ? <>
+          {windows && selected && choice ? <WindowsPicker {...{ options, target, selected, choice, changing, onChange, targetModel, currentModel, queued }} />
+            : selected && choice ? <>
             <div className="runtime-current">
               <strong>{label}</strong><Icon name="check" />
               <small>{currentModel?.label ?? selected.model} · 思考：{effortLabel[selected.effort]}</small>
@@ -109,11 +119,49 @@ export function RuntimeControl({ options, changing, onChange, onRecoverBuiltin }
   );
 }
 
-export function DataPicker({ label, children, accept, disabled, onPick }) {
+function WindowsPicker({ options, target, selected, choice, changing, onChange, targetModel, currentModel, queued }) {
+  const group = useId();
+  return <>
+    <div className="runtime-rows" role="radiogroup" aria-label="Runtime">
+      {options.choices.map(item => {
+        const label = item.id === 'fixture' ? 'Pi' : runtimeLabel[item.id];
+        return <label className="rt-row" key={item.id}>
+          <input type="radio" name={group} checked={target.id === item.id} aria-label={label}
+            disabled={changing} onChange={() => onChange(item.id === selected.id ? selected : item)} />
+          <OnboardingIcon name={item.id === 'fixture' ? 'pi' : item.id} />
+          <b>{label}</b>
+          <small>{item.id === selected.id ? '当前使用' : ''}</small>
+          {item.id === target.id && <Icon name="check" />}
+        </label>;
+      })}
+    </div>
+    {queued && <p role="status">待切换至：{runtimeLabel[queued.id] ?? 'Pi'}</p>}
+    {choice.models.length > 0 && <div className="runtime-selectors">
+      <label>模型<select value={target.model} disabled={changing}
+        onChange={event => onChange(chooseModel(target, choice.models, event.target.value))}>
+        {choice.models.map(item => <option value={item.id} key={item.id}>{item.label}</option>)}
+      </select></label>
+      <div className="level-picker" role="radiogroup" aria-label="思考强度">
+        <span>思考强度</span>
+        <div className="seg">{targetModel?.levels.map(level =>
+          <label key={level}>
+            <input type="radio" name={group + '-level'} checked={target.effort === level}
+              disabled={changing} onChange={() => onChange({ ...target, effort: level })} />
+            <span>{effortLabel[level]}</span>
+          </label>)}</div>
+      </div>
+    </div>}
+    {(!choice.models.length || queued) && <small className="runtime-summary">
+      {currentModel?.label ?? selected.model} · 思考：{effortLabel[selected.effort]}
+    </small>}
+  </>;
+}
+
+export function DataPicker({ label, children, accept, disabled, onPick, inputRef }) {
   return (
     <label className="import">
       <span>{children}</span>
-      <input type="file" aria-label={label} accept={accept} disabled={disabled} onChange={event => {
+      <input type="file" ref={inputRef} aria-label={label} accept={accept} disabled={disabled} onChange={event => {
         const file = event.target.files[0];
         if (file) onPick(file);
         event.target.value = '';
@@ -122,7 +170,7 @@ export function DataPicker({ label, children, accept, disabled, onPick }) {
   );
 }
 
-export function Composer({ draft, setDraft, prompt, busy, ready, submit, children }) {
+export function Composer({ draft, setDraft, prompt, busy, ready, submit, children, attachment }) {
   const [composing, setComposing] = useState(false);
   const hintId = useId();
   const showGhost = draft === '' && !composing;
@@ -146,12 +194,19 @@ export function Composer({ draft, setDraft, prompt, busy, ready, submit, childre
             } else if (event.key === 'Enter' && !event.shiftKey) submit(event);
           }} />
       </div>
-      <button type="submit" disabled={!ready || busy || !draft.trim()}>发送</button>
+      <button type="submit" aria-label="发送" disabled={!ready || busy || !draft.trim()}>{windows ? <Icon name="send" /> : '发送'}</button>
+      {windows && attachment}
     </form>
   </footer>;
 }
 
-export function ChatEmpty({ dragging, canImport, accept, onImport }) {
+export function ChatEmpty({ dragging, canImport, accept, onImport, inputRef }) {
+  if (windows) return <section className="chat-empty">
+    <Icon name="sheet" />
+    <h2>{dragging ? '松开以导入数据' : '拖入 CSV 或 Excel 开始分析'}</h2>
+    <p>数据只在本机解析，也可以直接在下方提问。</p>
+    <button type="button" className="win-primary" disabled={!canImport} onClick={() => inputRef.current?.click()}>选择文件</button>
+  </section>;
   return <section className="chat-empty">
     <h2>分析工作台</h2>
     <div className="drop-zone">
