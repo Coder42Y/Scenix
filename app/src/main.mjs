@@ -277,14 +277,14 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
     if (value.kind === 'permission-decision') return await permissions.decide(value);
     if (value.kind === 'permission-status') return await permissions.trusted();
     if (value.kind === 'permission-revoke') {
-      if (value.scope && value.scope !== revocableScope) throw new Error('这项操作已结束。');
-      if (isolatedCodex) agents.get('codex')?.revoke();
-      if (revocableScope) {
-        // Stop before any async trust change. In ask there is nothing to persist.
-        setRevocableScope(undefined);
-        if (!(await permissions.trusted())) return;
-      }
-      return await permissions.revoke();
+      // Project policy requests can arrive after a different turn has started.
+      if (value.scope === undefined) return await permissions.revoke();
+      if (value.scope !== revocableScope) throw new Error('这项操作已结束。');
+      agents.get('codex')?.revoke();
+      setRevocableScope(undefined);
+      // Stop before any async trust change. In ask there is nothing to persist.
+      if (await permissions.trusted()) await permissions.revoke();
+      return;
     }
     const choices = runtimeChoices();
     selection ??= choices[0];

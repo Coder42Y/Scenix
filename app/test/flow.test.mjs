@@ -655,7 +655,9 @@ for (const policy of ['ask', 'allow-all']) test(`Electron revokes isolated Codex
   const home = join(rig.profile, 'electron');
   const launcher = join(rig.profile, 'isolated-launcher');
   await mkdir(home);
-  const projects = await Promise.all(['Pending', 'Before-write', 'After-start'].map(async label => {
+  const labels = ['Pending', 'Before-write', 'After-start', 'Delayed-project-request'];
+  if (policy === 'allow-all') labels.push('Ordinary-project');
+  const projects = await Promise.all(labels.map(async label => {
     const folder = join(await realpath(rig.profile), label);
     const id = createHash('sha256').update(folder).digest('hex');
     await mkdir(folder);
@@ -703,6 +705,14 @@ const assert = require('node:assert/strict');
   for (const { id, folder, label } of projects) {
     await page.getByRole('button', { name: label, exact: true }).click();
     const pane = page.locator('.project-pane:visible');
+    const trust = join(home, `permissions-${id}`);
+    if (label === 'Ordinary-project') {
+      const restore = pane.getByRole('button', { name: '恢复逐次审批' });
+      await restore.click();
+      await restore.waitFor({ state: 'hidden' });
+      assert.equal(await readFile(trust, 'utf8'), 'ask');
+      continue;
+    }
     await pane.getByLabel('导入 CSV').setInputFiles(join(folder, 'fixture.csv'));
     await pane.getByText('fixture.csv', { exact: true }).waitFor();
     await page.evaluate(id => window.scenix.request(id, { kind: 'runtime-choice', id: 'codex', model: 'default', effort: 'default' }), id);
@@ -717,10 +727,10 @@ const assert = require('node:assert/strict');
     const decide = (approvalId, choice) => page.evaluate(({ id, approvalId, choice }) =>
       window.scenix.request(id, { kind: 'permission-decision', id: approvalId, choice }), { id, approvalId, choice });
     const exports = async () => (await readdir(folder)).filter(name => name.startsWith('scenix-dashboard-'));
-    const trust = join(home, `permissions-${id}`);
     const once = approval.getByRole('button', { name: '允许一次' });
     const revoke = pane.getByRole('button', { name: /撤销本轮权限|恢复逐次审批/ });
-    if (label !== 'Pending') {
+    const gated = label === 'Before-write' || label === 'After-start';
+    if (gated) {
       // Test-only main-process hooks pin the exact pre-admission and admitted
       // windows. All clicks still go through the production renderer and IPC.
       await app.evaluate((_electron, { folder, before }) => {
@@ -758,6 +768,22 @@ const assert = require('node:assert/strict');
     assert.equal(await approval.getByRole('button', { name: '始终允许所有操作' }).count(), 0);
     await assert.rejects(decide(pending, 'always'), /单次批准/);
     let expected = 0;
+    if (label === 'Delayed-project-request') {
+      const scope = await page.evaluate(id => window.syntheticScopes[id], id);
+      assert.match(scope, /^[\da-f-]{36}$/);
+      // Deliver an unscoped project-policy request after the new isolated
+      // turn is already waiting for approval. It must not target this turn.
+      await page.evaluate(id => window.scenix.request(id, { kind: 'permission-revoke' }), id);
+      assert.equal(await page.evaluate(id => window.syntheticScopes[id], id), scope);
+      assert.equal(await page.evaluate(id => window.syntheticApprovals[id], id), pending);
+      assert.equal(await readFile(trust, 'utf8'), 'ask');
+      assert.deepEqual(await exports(), []);
+      await once.click({ timeout: 4000 });
+      await approval.waitFor({ state: 'hidden' });
+      await draft.fill(''); // Wait until the ongoing turn settles and unlocks the composer.
+      assert.equal((await exports()).length, 1);
+      continue;
+    }
     if (label === 'Pending') {
       const previous = pending;
       const oldScope = await page.evaluate(id => window.syntheticScopes[id], id);
@@ -768,6 +794,8 @@ const assert = require('node:assert/strict');
       assert.match(oldScope, /^[\da-f-]{36}$/);
       await assert.rejects(page.evaluate(({ id, scope }) => window.scenix.request(id, { kind: 'permission-revoke', scope }),
         { id, scope: oldScope }), /结束/);
+      if (policy === 'allow-all') assert.equal(await readFile(trust, 'utf8'), policy);
+      else await assert.rejects(stat(trust), { code: 'ENOENT' });
       assert.equal((await exports()).length, ++expected);
     } else {
       await app.evaluate(() => globalThis.syntheticExportGate.arm());
@@ -784,11 +812,11 @@ const assert = require('node:assert/strict');
       await revoke.waitFor({ state: 'hidden' });
       await assert.rejects(decide(pending, 'once'), /结束/);
     } finally {
-      if (label !== 'Pending') await app.evaluate(() => globalThis.syntheticExportGate.release());
+      if (gated) await app.evaluate(() => globalThis.syntheticExportGate.release());
     }
     await draft.waitFor();
     await pane.getByRole('alert').filter({ hasText: '本机 Runtime 未完成' }).waitFor({ timeout: 5000 });
-    if (label !== 'Pending') assert.equal(await app.evaluate(() => globalThis.syntheticExportGate.restore()), expected);
+    if (gated) assert.equal(await app.evaluate(() => globalThis.syntheticExportGate.restore()), expected);
     assert.equal((await exports()).length, expected);
     if (policy === 'allow-all') assert.equal(await readFile(trust, 'utf8'), 'ask');
     else await assert.rejects(stat(trust), { code: 'ENOENT' });
