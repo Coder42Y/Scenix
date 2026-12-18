@@ -1,0 +1,244 @@
+<!-- design-taste prototype
+direction: operator-console
+base: shadcn-admin
+catalog: lucide, ibm-plex-sans, jetbrains-mono
+dials: variance=2 motion=2 density=8
+-->
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scenix 首屏 · B 左右分栏</title>
+<style>
+@font-face { font-family: "IBM Plex Sans"; font-weight: 400; src: url({{font:ibm-plex-sans-latin-400-normal}}) format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 600; src: url({{font:ibm-plex-sans-latin-600-normal}}) format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; src: url({{font:jetbrains-mono-latin-400-normal}}) format("woff2"); }
+:root {
+  --bg: oklch(0.975 0.005 150);
+  --panel: oklch(0.992 0.003 150);
+  --rail: oklch(0.955 0.007 150);
+  --border: oklch(0.89 0.008 150);
+  --border-strong: oklch(0.78 0.012 150);
+  --text: oklch(0.23 0.012 160);
+  --text-muted: oklch(0.49 0.014 160);
+  --accent: oklch(0.5 0.09 165);
+  --accent-fg: oklch(0.985 0.01 165);
+  --accent-soft: color-mix(in oklch, var(--accent) 10%, transparent);
+  --ok: oklch(0.5 0.12 155);
+  --warn: oklch(0.6 0.13 75);
+  --danger: oklch(0.5 0.17 28);
+  --font: "IBM Plex Sans", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif;
+  --mono: "JetBrains Mono", "SF Mono", ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.6 var(--font); }
+.i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.app { height: 100dvh; min-height: 560px; display: grid; grid-template-rows: 36px 1fr 52px; }
+.titlebar { display: flex; align-items: center; padding: 0 16px; border-bottom: 1px solid var(--border); background: var(--rail); color: var(--text-muted); font-size: 12px; }
+.titlebar b { margin-left: 64px; color: var(--text); font-weight: 600; }
+.body { display: grid; grid-template-columns: 300px 1fr; min-height: 0; }
+.rail { border-right: 1px solid var(--border); background: var(--rail); overflow: auto; }
+.rail h2 { margin: 0; padding: 12px 16px 4px; font-size: 11px; font-weight: 600; letter-spacing: .08em; color: var(--text-muted); text-transform: uppercase; }
+.rail h2 em { font-style: normal; letter-spacing: 0; text-transform: none; font-weight: 400; }
+.item { display: grid; grid-template-columns: 16px 1fr auto; gap: 10px; align-items: center; width: 100%; padding: 8px 16px; border: 0; border-left: 2px solid transparent; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.item:hover { background: var(--accent-soft); }
+.item[aria-current="true"] { background: var(--panel); border-left-color: var(--accent); }
+.item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.item .n { display: block; font-weight: 600; }
+.item .m { display: block; font: 11px/1.4 var(--mono); color: var(--text-muted); }
+.chk { width: 14px; height: 14px; border: 1px solid var(--border-strong); border-radius: 3px; background: var(--panel); display: grid; place-items: center; color: var(--accent-fg); }
+.item[aria-checked="true"] .chk { background: var(--accent); border-color: var(--accent); }
+.item .chk .i { width: 10px; height: 10px; stroke-width: 3; opacity: 0; }
+.item[aria-checked="true"] .chk .i { opacity: 1; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--ok); }
+.dot.off { background: transparent; border: 2px solid var(--warn); }
+.st { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.detail { overflow: auto; padding: 20px 28px; background: var(--panel); }
+.detail h1 { margin: 0; font-size: 18px; line-height: 1.3; font-weight: 600; letter-spacing: -.01em; }
+.sub { margin: 2px 0 16px; color: var(--text-muted); }
+.kv { display: grid; grid-template-columns: 96px 1fr; gap: 0; border-top: 1px solid var(--border); margin-bottom: 20px; }
+.kv > * { padding: 7px 0; border-bottom: 1px solid var(--border); }
+.kv dt { color: var(--text-muted); }
+.kv dd { margin: 0; font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+h3 { margin: 20px 0 6px; font-size: 13px; font-weight: 600; }
+.seg { display: inline-grid; grid-auto-flow: column; border: 1px solid var(--border-strong); border-radius: 4px; overflow: hidden; background: var(--panel); }
+.seg label { position: relative; }
+.seg input { position: absolute; opacity: 0; inset: 0; }
+.seg span { display: block; padding: 3px 14px; cursor: pointer; border-right: 1px solid var(--border); }
+.seg label:last-child span { border-right: 0; }
+.seg input:checked + span { background: var(--accent); color: var(--accent-fg); }
+.seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
+.seg input:disabled + span { color: var(--text-muted); text-decoration: line-through; text-decoration-color: var(--border-strong); cursor: not-allowed; background: var(--rail); }
+.why { margin: 8px 0 0; color: var(--text-muted); font-size: 12px; }
+.why b { color: var(--warn); font-weight: 600; }
+.tools { display: flex; gap: 8px; margin: 8px 0; }
+input[type="search"], input[type="password"], input[type="text"], select { height: 28px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--panel); color: var(--text); font: inherit; }
+input[type="search"] { flex: 1; }
+input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.chip { height: 28px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--panel); font: inherit; cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+table { width: 100%; border-collapse: collapse; }
+th { position: sticky; top: -20px; padding: 6px 8px; text-align: left; font-weight: 600; font-size: 12px; color: var(--text-muted); background: var(--panel); border-bottom: 1px solid var(--border-strong); }
+td { height: 32px; padding: 0 8px; border-bottom: 1px solid var(--border); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 12px; }
+td.act { text-align: right; }
+tr:hover td { background: var(--accent-soft); }
+.btn { height: 24px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--panel); color: var(--text); font: inherit; cursor: pointer; }
+.btn:hover { background: var(--accent-soft); }
+.btn.primary { height: 32px; padding: 0 16px; background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.type { font-size: 11px; padding: 0 6px; border: 1px solid var(--border-strong); border-radius: 3px; color: var(--text-muted); }
+.type.sub { color: var(--ok); border-color: color-mix(in oklch, var(--ok) 40%, var(--border)); margin: 0; }
+.custom { margin-top: 12px; padding: 12px; border: 1px dashed var(--border-strong); border-radius: 4px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.custom label { display: block; font-size: 12px; color: var(--text-muted); }
+.custom input, .custom select { width: 100%; margin-top: 2px; }
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 16px; border-top: 1px solid var(--border); background: var(--rail); }
+.bar span { color: var(--text-muted); }
+.bar strong { color: var(--text); font-weight: 600; }
+.picker { display: grid; grid-template-columns: minmax(180px, 280px) 1fr; gap: 8px 24px; align-items: start; }
+.pfield { display: grid; gap: 4px; color: var(--text-muted); font-size: 12px; }
+.pfield select { height: 28px; color: var(--text); }
+.pwhy { grid-column: 1 / -1; margin: 0; color: var(--text-muted); font-size: 12px; }
+.seg span[title] { cursor: pointer; }
+@media (max-width: 720px) { .body { grid-template-columns: 1fr; } .rail { max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--border); } .app { grid-template-rows: 36px 1fr 52px; } }
+@media (prefers-reduced-motion: no-preference) { .item, .btn { transition: background 120ms ease-out; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="titlebar"><b>Scenix</b></div>
+  <div class="body">
+    <nav class="rail" aria-label="Runtime">
+      <h2>本机检测到 <em>· 4</em></h2>
+      <button class="item" role="checkbox" aria-checked="true" aria-current="true" data-id="claude-code"><span class="chk">{{icon:check}}</span><span><span class="n">Claude Code</span><span class="m">2.1.312</span></span><span class="st"><i class="dot"></i>就绪</span></button>
+      <button class="item" role="checkbox" aria-checked="false" data-id="codex"><span class="chk">{{icon:check}}</span><span><span class="n">Codex</span><span class="m">0.173.0</span></span><span class="st"><i class="dot"></i>就绪</span></button>
+      <button class="item" role="checkbox" aria-checked="false" data-id="agy"><span class="chk">{{icon:check}}</span><span><span class="n">AGY</span><span class="m">1.5.24</span></span><span class="st"><i class="dot"></i>就绪</span></button>
+      <button class="item" role="checkbox" aria-checked="false" data-id="pi"><span class="chk">{{icon:check}}</span><span><span class="n">Pi</span><span class="m">1.7.0</span></span><span class="st"><i class="dot"></i>就绪</span></button>
+      <h2>Scenix 内置</h2>
+      <button class="item" role="checkbox" aria-checked="false" data-id="builtin"><span class="chk">{{icon:check}}</span><span><span class="n">Scenix 内置</span><span class="m">需要模型账号</span></span><span class="st"><i class="dot off"></i>未连接</span></button>
+    </nav>
+    <div class="detail" id="detail"></div>
+  </div>
+  <div class="bar">
+    <span id="summary"></span>
+    <button class="btn primary" id="go">开始使用</button>
+  </div>
+</div>
+
+<template id="t-cli">
+  <h1 data-bind="name"></h1>
+  <p class="sub">使用你本机已有的登录，Scenix 不读取它的令牌。</p>
+  <dl class="kv">
+    <dt>版本</dt><dd data-bind="version"></dd>
+    <dt>路径</dt><dd data-bind="path"></dd>
+    <dt>工具范围</dt><dd>仅 Scenix 数据工具（csv_describe、csv_dashboard、a2ui_render）</dd>
+  </dl>
+  <h3>读取项目以外的文件</h3>
+  <div class="seg" role="radiogroup" aria-label="磁盘访问">
+    <label><input type="radio" name="access" value="ask"><span>询问</span></label>
+    <label><input type="radio" name="access" value="allow"><span>默认同意</span></label>
+    <label><input type="radio" name="access" value="deny"><span>拒绝</span></label>
+  </div>
+  <p class="why" data-bind="why"></p>
+  <h3>模型与思考强度</h3>
+  <div id="pick"></div>
+</template>
+
+<template id="t-pi">
+  <h1>Scenix 内置</h1>
+  <p class="sub">不依赖本机工具。登录订阅，或填一个 API key。凭据只存进 macOS 钥匙串。</p>
+  <div class="tools">
+    <input type="search" id="q" placeholder="搜索厂商" aria-label="搜索厂商">
+    <button class="chip" aria-pressed="true" data-f="all">全部</button>
+    <button class="chip" aria-pressed="false" data-f="sub">订阅登录</button>
+    <button class="chip" aria-pressed="false" data-f="key">API key</button>
+  </div>
+  <table>
+    <thead><tr><th>厂商</th><th>方式</th><th class="num">模型数</th><th></th></tr></thead>
+    <tbody id="providers"></tbody>
+  </table>
+  <div class="custom">
+    <label style="grid-column:1/-1"><b style="color:var(--text)">自定义服务</b>（Ollama、LM Studio、自建网关）</label>
+    <label>服务地址<input type="text" placeholder="http://localhost:11434/v1"></label>
+    <label>接口协议<select><option>OpenAI 兼容</option><option>OpenAI Responses</option><option>Anthropic</option></select></label>
+    <label>模型名称<input type="text" placeholder="qwen3-coder"></label>
+    <label>API key（本地服务可留空）<input type="password" autocomplete="off"></label>
+    <button class="btn" style="justify-self:start">测试连接</button>
+  </div>
+  <h3>读取项目以外的文件</h3>
+  <div class="seg" role="radiogroup" aria-label="磁盘访问">
+    <label><input type="radio" name="access" value="ask"><span>询问</span></label>
+    <label><input type="radio" name="access" value="allow"><span>默认同意</span></label>
+    <label><input type="radio" name="access" value="deny"><span>拒绝</span></label>
+  </div>
+  <p class="why">内置 Runtime 本来就没有读盘工具，三档都能严格执行。</p>
+  <h3>模型与思考强度</h3>
+  <div id="pick"></div>
+</template>
+
+<script>
+{{include:shared.js}}
+const providers = [
+  ['ChatGPT Plus / Pro', 'sub', '10', '登录'], ['GitHub Copilot', 'sub', '35', '登录'], ['Kimi Code', 'sub', '6', '登录'],
+  ['DeepSeek', 'key', '2', '填写 key'], ['OpenAI', 'key', '47', '填写 key'], ['Anthropic', 'key', '18', '填写 key'],
+  ['Google Gemini', 'key', '26', '填写 key'], ['Mistral', 'key', '34', '填写 key'], ['Groq', 'key', '7', '填写 key'], ['OpenRouter', 'key', '417', '填写 key'],
+];
+const state = { focus: 'claude-code', picked: new Set(['claude-code']), policy: { 'claude-code': 'ask', codex: 'allow', agy: 'ask', pi: 'ask', builtin: 'ask' }, filter: 'all', q: '' };
+const detail = document.getElementById('detail');
+
+function renderProviders() {
+  const rows = providers.filter(([n, t]) => (state.filter === 'all' || state.filter === t) && n.toLowerCase().includes(state.q.toLowerCase()));
+  document.getElementById('providers').innerHTML = rows.length
+    ? rows.map(([n, t, c, a]) => `<tr><td>${n}</td><td><span class="type ${t === 'sub' ? 'sub' : ''}">${t === 'sub' ? '订阅登录' : 'API key'}</span></td><td class="num">${c}</td><td class="act"><button class="btn">${a}</button></td></tr>`).join('')
+    : '<tr><td colspan="4" style="color:var(--text-muted)">没有匹配的厂商。可以试试下面的自定义服务。</td></tr>';
+}
+function updateSummary() {
+  const label = id => {
+    const choice = pick(id);
+    const model = RUNTIMES[id].models.find(m => m.id === choice.model);
+    const level = LEVELS.find(([key]) => key === choice.level)?.[1];
+    return `${RUNTIMES[id].name} · ${model.name}${model.reasoning && level ? ' · ' + level : ''}`;
+  };
+  const names = [...state.picked].map(label);
+  document.getElementById('summary').innerHTML = names.length ? `已选 <strong>${names.length}</strong> 个：${names.join('；')}` : '至少选择一个 Runtime';
+}
+function render() {
+  const rt = RUNTIMES[state.focus];
+  detail.replaceChildren(document.getElementById(state.focus === 'builtin' ? 't-pi' : 't-cli').content.cloneNode(true));
+  detail.querySelectorAll('[data-bind]').forEach(el => { el.textContent = rt[el.dataset.bind] ?? ''; });
+  detail.querySelectorAll('input[name=access]').forEach(input => {
+    input.checked = input.value === state.policy[state.focus];
+    input.disabled = !rt.access.includes(input.value);
+    input.addEventListener('change', () => { state.policy[state.focus] = input.value; });
+  });
+  const why = detail.querySelector('.why[data-bind]');
+  if (why && rt.why) why.innerHTML = '<b>不可选：</b>' + rt.why;
+  const pickBox = detail.querySelector('#pick');
+  pickBox.innerHTML = pickerHTML(state.focus);
+  bindPicker(pickBox.firstElementChild, updateSummary);
+  if (state.focus === 'builtin') {
+    renderProviders();
+    detail.querySelector('#q').addEventListener('input', e => { state.q = e.target.value; renderProviders(); });
+    detail.querySelectorAll('.chip').forEach(chip => chip.addEventListener('click', () => {
+      state.filter = chip.dataset.f;
+      detail.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === chip));
+      renderProviders();
+    }));
+  }
+  document.querySelectorAll('.item').forEach(item => {
+    item.setAttribute('aria-current', item.dataset.id === state.focus);
+    item.setAttribute('aria-checked', state.picked.has(item.dataset.id));
+  });
+  updateSummary();
+  document.getElementById('go').disabled = !state.picked.size;
+}
+document.querySelectorAll('.item').forEach(item => item.addEventListener('click', event => {
+  state.focus = item.dataset.id;
+  if (event.target.closest('.chk') || event.detail === 0) state.picked.has(item.dataset.id) ? state.picked.delete(item.dataset.id) : state.picked.add(item.dataset.id);
+  render();
+}));
+render();
+</script>
+</body>
+</html>

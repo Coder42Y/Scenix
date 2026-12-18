@@ -1,0 +1,27 @@
+{
+  "name": "scenix-spike-a2ui-chart",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "build:renderer": "esbuild renderer.jsx --bundle --jsx=automatic --outfile=dist/renderer.js",
+    "start": "npm run build:renderer && electron .",
+    "test": "npm run build:renderer && node --test test.mjs"
+  },
+  "dependencies": {
+    "@a2ui/react": "0.16.1",
+    "@a2ui/web_core": "0.16.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vega": "6.4.0",
+    "vega-embed": "7.4.0",
+    "vega-interpreter": "2.3.2",
+    "vega-lite": "6.5.0",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "electron": "43.6.0",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.59.1"
+  }
+}

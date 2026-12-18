@@ -1,0 +1,30 @@
+/* Brand paths are shared with C, with SVG document IDs isolated by the image loader. */
+.ob-icon { display: block; width: 20px; height: 20px; flex: none; background: center / contain no-repeat; }
+.ob-icon[data-icon='claude-code'] { background-image: url('../../docs/design/brand/claude.svg'); }
+.ob-icon[data-icon='codex'] { background-image: url('../../docs/design/brand/codex.svg'); }
+.ob-icon[data-icon='agy'] { background-image: url('../../docs/design/brand/antigravity.svg'); }
+.ob-icon[data-icon='pi'] { background-image: url('../../docs/design/brand/pi.svg'); }
+.ob-icon[data-icon='github-copilot'] { background-image: url('../../docs/design/brand/copilot.svg'); }
+.ob-icon[data-icon='kimi-coding'] { background-image: url('../../docs/design/brand/kimi.svg'); }
+.ob-icon[data-icon='xai'] { background-image: url('../../docs/design/brand/xai.svg'); }
+.ob-icon[data-icon='openrouter'] { background-image: url('../../docs/design/brand/openrouter.svg'); }
+.ob-icon[data-icon='deepseek'] { background-image: url('../../docs/design/brand/deepseek.svg'); }
+.ob-icon[data-icon='openai'] { background-image: url('../../docs/design/brand/openai.svg'); }
+.ob-icon[data-icon='anthropic'] { background-image: url('../../docs/design/brand/anthropic.svg'); }
+.ob-icon[data-icon='google'] { background-image: url('../../docs/design/brand/gemini.svg'); }
+.ob-icon[data-icon='mistral'] { background-image: url('../../docs/design/brand/mistral.svg'); }
+.ob-icon[data-icon='qwen'] { background-image: url('../../docs/design/brand/qwen.svg'); }
+.ob-icon[data-icon='zhipu'] { background-image: url('../../docs/design/brand/zhipu.svg'); }
+
+/* Monochrome Lucide icons follow the current control color. */
+.ob-icon:is([data-icon='builtin'], [data-icon='check'], [data-icon='login'], [data-icon='chevron'], [data-icon='ask'], [data-icon='allow'], [data-icon='deny']) {
+  background-color: currentColor;
+  mask: center / contain no-repeat;
+}
+.ob-icon[data-icon='builtin'] { mask-image: url('./onboarding-art/plug.svg'); }
+.ob-icon[data-icon='check'] { mask-image: url('./onboarding-art/check.svg'); }
+.ob-icon[data-icon='login'] { mask-image: url('./onboarding-art/log-in.svg'); }
+.ob-icon[data-icon='chevron'] { mask-image: url('./onboarding-art/chevron-down.svg'); }
+.ob-icon[data-icon='ask'] { mask-image: url('./onboarding-art/message-circle-question.svg'); }
+.ob-icon[data-icon='allow'] { mask-image: url('./onboarding-art/lock-open.svg'); }
+.ob-icon[data-icon='deny'] { mask-image: url('./onboarding-art/lock.svg'); }
