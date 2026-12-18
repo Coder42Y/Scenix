@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildClaudeArgs, claudeRuntime } from '../src/runtimes/claude-code.mjs';
+import { testExecutable } from './fixtures/runtime-cli.mjs';
 
 const mcp = { url: 'http://127.0.0.1:1/mcp/x', headers: { authorization: 'Bearer t' } };
 
@@ -22,7 +23,7 @@ const delta = text => emit({ type: 'stream_event', event: { type: 'content_block
 ${behaviour}
 `);
   await chmod(path, 0o755);
-  return { path, argv: async () => JSON.parse(await readFile(join(directory, 'argv.json'), 'utf8')) };
+  return { path: testExecutable(path), argv: async () => JSON.parse(await readFile(join(directory, 'argv.json'), 'utf8')) };
 }
 
 test('arguments disable built-in tools, isolate MCP and settings, and allow only Scenix tools', () => {

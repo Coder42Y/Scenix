@@ -17,7 +17,9 @@ export function staleCanvasSource() {
 }
 
 export function createCsvStore(folder) {
-  const bundledExecutable = app.isPackaged ? join(process.resourcesPath, 'scenix-csv', 'scenix-csv') : undefined;
+  const bundledExecutable = app.isPackaged
+    ? join(process.resourcesPath, 'scenix-csv', process.platform === 'win32' ? 'scenix-csv.exe' : 'scenix-csv')
+    : undefined;
   let current;
 
   return {

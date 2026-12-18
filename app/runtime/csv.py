@@ -269,6 +269,9 @@ def main():
 
 
 if __name__ == "__main__":
+    # Node writes and reads UTF-8 JSON, regardless of the Windows ANSI code page.
+    sys.stdin.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8")
     try:
         main()
     except CsvInputError as error:

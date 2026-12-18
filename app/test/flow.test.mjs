@@ -1,14 +1,21 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdtemp, mkdir, readdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { test as nodeTest } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
+import { writeRuntimeCli } from './fixtures/runtime-cli.mjs';
 
 const appDir = fileURLToPath(new URL('../', import.meta.url));
+// Cold Windows launches can exceed 12s. Some scenarios restart twice.
+// Keep the in-app waits and approval deadlines independent of startup.
+const test = process.platform === 'win32'
+  ? (name, options, run) => nodeTest(name, { ...options, timeout: options.timeout * 3 }, run)
+  : nodeTest;
 const catalogId = 'https://scenix.local/catalogs/dashboard-v0.9.json';
 const version = 'v0.9';
 
@@ -96,7 +103,7 @@ function holdFirstExport(t) {
 }
 
 async function setup(t, onRequest = async (response, messages) => respond(response, fixture(messages))) {
-  const profile = await mkdtemp(join(tmpdir(), 'scenix-app-test-'));
+  const profile = await mkdtemp(join(await realpath(tmpdir()), 'scenix-app-test-'));
   const requests = [];
   const server = createServer(async (request, response) => {
     const chunks = [];
@@ -112,7 +119,10 @@ async function setup(t, onRequest = async (response, messages) => respond(respon
   let app;
   async function close() {
     if (app) {
+      const child = app.process();
+      const exited = child.exitCode === null && child.signalCode === null ? once(child, 'exit') : Promise.resolve();
       await app.close();
+      await exited;
       app = undefined;
     }
   }
@@ -122,7 +132,7 @@ async function setup(t, onRequest = async (response, messages) => respond(respon
     } finally {
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));
-      await rm(profile, { recursive: true });
+      await rm(profile, { recursive: true, maxRetries: 5 });
     }
   });
   await writeFile(join(profile, 'models.json'), JSON.stringify({
@@ -142,14 +152,25 @@ async function setup(t, onRequest = async (response, messages) => respond(respon
     async launch({ onboarding = false, handoff, allowProjectReads = false } = {}) {
       const executablePath = process.env.SCENIX_TEST_EXECUTABLE;
       const args = ['--user-data-dir=' + join(profile, 'electron')];
-      if (!executablePath) args.unshift(appDir);
+      const env = { ...process.env, TMPDIR: profile };
+      if (process.platform === 'win32') {
+        // Node's Windows tmpdir uses TEMP and TMP. Keep each database in its own fixture.
+        env.TEMP = env.TMP = profile;
+      }
+      if (executablePath) {
+        // A packaged build must work without development tools on PATH, including Windows' Path alias.
+        for (const key of Object.keys(env)) if (key.toUpperCase() === 'PATH') delete env[key];
+        env.PATH = process.platform === 'win32' ? join(process.env.SystemRoot, 'System32') : '/usr/bin:/bin:/usr/sbin:/sbin';
+      }
+      // Playwright quotes each Windows argument. A trailing backslash would escape the closing quote.
+      if (!executablePath) args.unshift('.');
       app = await electron.launch({
         cwd: appDir,
         executablePath,
         chromiumSandbox: Boolean(process.env.CHROME_DEVEL_SANDBOX),
         args,
         env: {
-          ...process.env,
+          ...env,
           PI_CODING_AGENT_DIR: profile,
           SCENIX_PROVIDER: 'fixture',
           SCENIX_MODEL: 'fixture',
@@ -160,10 +181,8 @@ async function setup(t, onRequest = async (response, messages) => respond(respon
           SCENIX_CODEX_HANDOFF_LAUNCHER: handoff?.launcher ?? '',
           SCENIX_CODEX_HANDOFF_LAUNCHER_SHA256: handoff?.sha256 ?? '',
           SCENIX_CODEX_HANDOFF_PROFILE_ID: handoff ? 'qa-codex' : '',
-          TMPDIR: profile,
-          PATH: executablePath ? '/usr/bin:/bin:/usr/sbin:/sbin' : process.env.PATH,
         },
-        timeout: 12000,
+        timeout: process.platform === 'win32' ? 45000 : 12000,
       });
       const page = await app.firstWindow();
       await page.setViewportSize({ width: 1280, height: 790 });
@@ -189,6 +208,34 @@ function sampleSharing(page) {
 const artifactPanel = page => page.getByRole('complementary', { name: '可视化产出' });
 const orderCard = page => page.getByRole('button', { name: /^按月统计订单/ });
 
+test('Windows safeStorage protects a synthetic credential across an app restart', {
+  skip: process.platform !== 'win32', timeout: 45000,
+}, async t => {
+  const rig = await setup(t);
+  const path = join(rig.profile, 'electron', 'fixture-credentials.json');
+  const credential = { type: 'api_key', key: 'scenix-fixture-凭据' };
+  const useStore = async (app, value) => app.evaluate(async ({ app, safeStorage }, { path, value }) => {
+    const { join } = process.getBuiltinModule('node:path');
+    const { createRequire } = process.getBuiltinModule('node:module');
+    const { createCredentialStore } = createRequire(join(app.getAppPath(), 'src/main.mjs'))('./credential-store.mjs');
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows safeStorage unavailable');
+    const store = createCredentialStore({ path, cipher: {
+      encrypt: text => safeStorage.encryptString(text),
+      decrypt: data => safeStorage.decryptString(data),
+    } });
+    if (value) await store.modify('fixture', () => value);
+    return store.read('fixture');
+  }, { path, value });
+
+  assert.deepEqual(await useStore(await rig.launch(), credential), credential);
+  await rig.close();
+  const encrypted = JSON.parse(await readFile(path, 'utf8'));
+  const bytes = Buffer.from(encrypted.data, 'base64');
+  assert.ok(bytes.length > 0 && !bytes.includes(credential.key));
+  assert.deepEqual(await useStore(await rig.launch()), credential);
+  assert.equal(rig.requests.length, 0);
+});
+
 for (const boundary of ['Pi', 'MCP']) {
   test(`${boundary} CSV tool protects read and reopen failures`, { timeout: 60000 }, async t => {
     const mcp = boundary === 'MCP';
@@ -204,7 +251,7 @@ for (const boundary of ['Pi', 'MCP']) {
       await writeFile(join(home, 'onboarding.json'), JSON.stringify({
         format: 1, diskAccess: 'ask', runtimes: [{ id: 'claude-code', model: 'default', effort: 'default' }],
       }));
-      await writeFile(join(rig.profile, 'claude'), `#!${process.execPath}
+      await writeRuntimeCli(rig.profile, 'claude', `#!${process.execPath}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 if (args[0] === '--version') {
@@ -224,7 +271,7 @@ if (args[0] === '--version') {
     fs.writeFileSync(${JSON.stringify(capture)}, JSON.stringify((await response.json()).result));
     console.log(JSON.stringify({ type: 'result', result: '已更新。' }));
   })().catch(error => { console.error(error.message); process.exitCode = 1; });
-}`, { mode: 0o700 });
+}`);
     }
 
     const csv = join(rig.profile, 'private-fixture.csv');
@@ -858,7 +905,13 @@ test('the workbench keeps the same composer across the drawer breakpoint and exp
   await page.setViewportSize({ width: 1101, height: 750 });
   await navigation.waitFor();
   assert.equal(await draft.inputValue(), '保留这段草稿');
-  assert.equal((await workbench.boundingBox()).width, 861);
+  // At 125% scaling the requested 1101px viewport spans 1377 physical pixels.
+  const viewport = await page.evaluate(() => ({
+    width: document.documentElement.getBoundingClientRect().width,
+    scale: window.devicePixelRatio,
+  }));
+  assert.ok(Math.abs(viewport.width - 1101) * viewport.scale < 1);
+  assert.ok(Math.abs((await workbench.boundingBox()).width - (viewport.width - 240)) < 0.01);
   assert.equal((await navigation.boundingBox()).width, 240);
   assert.equal(await page.getByRole('button', { name: '对话', exact: true }).count(), 0);
   assert.equal(await page.getByText('已发给模型的内容').count(), 0);
@@ -910,6 +963,15 @@ test('the workbench inverts controls and keyboard focus without calling the mode
   await draft.press('Tab');
   assert.equal(await send.evaluate(node => node.matches(':focus-visible')), true);
   assert.equal(await session.getAttribute('aria-current'), 'true');
+  // Chromium snaps outlines to device pixels (e.g. 1.6 CSS px at 125% scaling).
+  const focusWidth = await page.evaluate(() => {
+    const reference = document.createElement('span');
+    reference.style.outline = '2px solid';
+    document.body.append(reference);
+    const width = getComputedStyle(reference).outlineWidth;
+    reference.remove();
+    return width;
+  });
 
   for (const [colorScheme, bg, surface, accent, foreground, info] of [
     ['light', 'oklch(0.985 0 0)', 'oklch(1 0 0)', 'oklch(0.18 0 0)', 'oklch(1 0 0)', 'oklch(0.58 0.16 245)'],
@@ -925,7 +987,7 @@ test('the workbench inverts controls and keyboard focus without calling the mode
     assert.deepEqual(await send.evaluate(node => {
       const style = getComputedStyle(node);
       return [style.backgroundColor, style.color, style.outlineColor, style.outlineStyle, style.outlineWidth];
-    }), [accent, foreground, accent, 'solid', '2px'], colorScheme);
+    }), [accent, foreground, accent, 'solid', focusWidth], colorScheme);
     assert.deepEqual(await session.evaluate(node => {
       const style = getComputedStyle(node);
       return [style.backgroundColor, style.borderTopColor, style.color];
@@ -1353,7 +1415,7 @@ test('a failed sample-setting write keeps the prior policy and leaves the chart 
 test('Scenix renders a Pi session inline and filters and restores a real CSV dashboard without another model request', { timeout: 55000 }, async t => {
   const rig = await setup(t);
   const { profile, requests } = rig;
-  const csv = join(profile, 'orders.csv');
+  const csv = join(profile, '订单 明细.csv');
   await writeFile(csv, 'month,region,orders,internal_note\n1,north,10,private-watermark\n1,south,20,hidden-sample\n2,north,15,other\n');
   const history = join(profile, 'electron');
   await mkdir(history);
@@ -1377,7 +1439,7 @@ test('Scenix renders a Pi session inline and filters and restores a real CSV das
   await page.getByRole('status').waitFor({ state: 'hidden', timeout: 8000 });
   const beforeImport = requests.length;
   await page.getByLabel('导入 CSV').setInputFiles(csv);
-  await page.getByText('orders.csv', { exact: true }).waitFor({ timeout: 8000 });
+  await page.getByText('订单 明细.csv', { exact: true }).waitFor({ timeout: 8000 });
   assert.equal(requests.length, beforeImport);
   await input.fill('分析这份 CSV');
   await send.click();
@@ -1443,7 +1505,7 @@ test('Scenix renders a Pi session inline and filters and restores a real CSV das
   await savedPlot.locator('[aria-label*="数值: 40"]').waitFor({ timeout: 8000 });
 
   const replacement = join(profile, 'updated-orders.csv');
-  await writeFile(replacement, 'month,region,orders,note\n1,north,61,first\n2,north,19,second\n2,north,0,third\n2,north,0,fourth-private-row\n');
+  await writeFile(replacement, 'month,region,orders,note\n1,north,61,首笔订单\n2,north,19,second\n2,north,0,third\n2,north,0,fourth-private-row\n');
   await saved.getByLabel('替换 Canvas CSV').setInputFiles(replacement);
   await saved.getByRole('button', { name: '刷新' }).click();
   await savedPlot.locator('[aria-label*="数值: 61"]').waitFor({ timeout: 8000 });
@@ -1460,6 +1522,7 @@ test('Scenix renders a Pi session inline and filters and restores a real CSV das
   assert.match(JSON.stringify(latestInspection.at(-1).content), /61/);
   const sampled = JSON.parse(latestInspection.at(-1).content);
   assert.equal(sampled.sampleRows.length, 3);
+  assert.ok(sampled.sampleRows.some(row => row.note === '首笔订单'));
   assert.doesNotMatch(JSON.stringify(latestInspection), /fourth-private-row/);
 
   await setSampleSharing(reopened, false);

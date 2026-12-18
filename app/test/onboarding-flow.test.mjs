@@ -1,17 +1,22 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
-import { test } from 'node:test';
+import { test as nodeTest } from 'node:test';
 import { _electron as electron } from 'playwright-core';
+import { writeRuntimeCli } from './fixtures/runtime-cli.mjs';
 
 const appDir = fileURLToPath(new URL('../', import.meta.url));
+// Include cold Windows startup and restarts in each scenario's total budget.
+const test = process.platform === 'win32'
+  ? (name, options, run) => nodeTest(name, { ...options, timeout: options.timeout * 3 }, run)
+  : nodeTest;
 
 async function setup(t) {
-  const profile = await mkdtemp(join(tmpdir(), 'scenix-setup-flow-'));
+  const profile = await mkdtemp(join(await realpath(tmpdir()), 'scenix-setup-flow-'));
   let instance;
   const close = async () => {
     if (!instance) return;
@@ -23,7 +28,7 @@ async function setup(t) {
   };
   t.after(async () => {
     await close();
-    await rm(profile, { recursive: true, force: true });
+    await rm(profile, { recursive: true, force: true, maxRetries: 5 });
   });
   return {
     profile, close,
@@ -31,11 +36,11 @@ async function setup(t) {
     async window({ width, height, missingHandoffLauncher = false } = {}) {
       instance = await electron.launch({
         cwd: appDir,
-        args: [appDir, `--user-data-dir=${join(profile, 'electron')}`],
+        args: ['.', `--user-data-dir=${join(profile, 'electron')}`],
         env: { ...process.env, SCENIX_PROVIDER: 'fixture', SCENIX_MODEL: 'fixture', SCENIX_UNATTENDED_TEST: '1', SCENIX_FIXTURE_CLI_DIR: profile,
           ...(missingHandoffLauncher && { SCENIX_CODEX_HANDOFF_ACCEPTANCE: '1', SCENIX_CODEX_HANDOFF_LAUNCHER: '', SCENIX_CODEX_HANDOFF_LAUNCHER_SHA256: '' }),
         },
-        timeout: 15000,
+        timeout: process.platform === 'win32' ? 45000 : 15000,
       });
       const page = await instance.firstWindow();
       if (width && height) await page.setViewportSize({ width, height });
@@ -121,7 +126,8 @@ async function holdPolicyCommit(app, path, fail) {
     const { spawn } = cp;
     cp.spawn = (...args) => {
       const child = spawn(...args);
-      if (args[0].endsWith('/claude') && args[1][0] === '-p') {
+      // On Windows node.exe launches the npm entry, adding one argument before -p.
+      if (args[1]?.includes('-p') && args[1].includes('--mcp-config')) {
         child.once('close', () => setImmediate(exited.resolve));
       }
       return child;
@@ -141,7 +147,7 @@ async function queuedSwitch(t, scenario) {
   const started = join(rig.profile, 'codex-started');
   await mkdir(folder);
   await writeFile(csv, 'region,orders\nnorth,10\nsouth,20\n');
-  await writeFile(join(rig.profile, 'codex'), `#!${process.execPath}
+  await writeRuntimeCli(rig.profile, 'codex', `#!${process.execPath}
 const args = process.argv.slice(2);
 if (args[0] === '--version') console.log('codex-cli 0.173.0');
 else if (args[0] === 'login') console.log('Logged in using ChatGPT');
@@ -149,10 +155,10 @@ else {
   require('node:fs').writeFileSync(${JSON.stringify(started)}, args.at(-1));
   console.log(JSON.stringify({type:'item.completed', item:{type:'agent_message', text:'Codex 已回复'}}));
   console.log(JSON.stringify({type:'turn.completed'}));
-}`, { mode: 0o700 });
+}`);
   const release = join(rig.profile, 'release');
   const exit = join(rig.profile, 'exit');
-  await writeFile(join(rig.profile, 'claude'), `#!${process.execPath}
+  await writeRuntimeCli(rig.profile, 'claude', `#!${process.execPath}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 if (args[0] === '--version') console.log('2.1.312 (Claude Code)');
@@ -171,7 +177,7 @@ else process.stdin.once('data', async () => {
   const result = await tool('export_dashboard_csv', {});
   clearInterval(crash);
   console.log(JSON.stringify({type:'result', result:result.isError ? '旧轮已收到拒绝' : '旧轮导出成功'}));
-});`, { mode: 0o700 });
+});`);
   const userData = join(rig.profile, 'electron');
   await mkdir(userData);
   await writeFile(join(userData, 'onboarding.json'), JSON.stringify({ format: 1, diskAccess: 'ask', runtimes:
@@ -283,7 +289,7 @@ else process.stdin.once('data', async () => {
 test('C onboarding skips account for detected CLI, applies chosen effort on first turn and restores on restart', { timeout: 65000 }, async t => {
   const rig = await setup(t);
   const invocation = join(rig.profile, 'argv.json');
-  await writeFile(join(rig.profile, 'claude'), `#!${process.execPath}
+  await writeRuntimeCli(rig.profile, 'claude', `#!${process.execPath}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 if (args.includes('--version')) console.log('2.1.312 (Claude Code)');
@@ -295,7 +301,7 @@ else {
     fs.writeFileSync(${JSON.stringify(invocation)}, JSON.stringify({args, validMcp: Boolean(JSON.parse(config).mcpServers.scenix.headers.authorization)}));
     console.log(JSON.stringify({type:'result', session_id:'local-fixture', result:'由本机 Runtime 返回'}));
   });
-}`, { mode: 0o700 });
+}`);
 
   let page = await rig.window();
   await page.getByRole('heading', { name: '选择 Runtime' }).waitFor();
@@ -374,7 +380,7 @@ else {
 test('C onboarding renders prototype marks and local type without enabling unavailable runtimes', { timeout: 30000 }, async t => {
   const rig = await setup(t);
   for (const [name, version] of [['claude', '2.1.312 (Claude Code)'], ['codex', 'codex-cli 0.173.0'], ['agy', '1.5.24'], ['pi', '1.7.0']]) {
-    await writeFile(join(rig.profile, name), `#!${process.execPath}\nif (process.argv.includes('--version')) console.log(${JSON.stringify(version)});\nelse if (process.argv.includes('auth')) console.log('{"loggedIn":false}');`, { mode: 0o700 });
+    await writeRuntimeCli(rig.profile, name, `#!${process.execPath}\nif (process.argv.includes('--version')) console.log(${JSON.stringify(version)});\nelse if (process.argv.includes('auth')) console.log('{"loggedIn":false}');`);
   }
   const page = await rig.window({ width: 430, height: 580 });
   await page.getByRole('button', { name: '重新检测' }).waitFor();

@@ -88,8 +88,8 @@ export async function probeHandoffLauncher({ executable, sha256, profileId }, { 
 }
 
 export async function resolveCodexPolicy({ isPackaged, platform, arch, env }) {
-  // Candidate packages must not even probe the local Codex executable.
-  if (isPackaged) return { codexAllowed: false };
+  // Windows packages use the local CLI. Keep the Linux handoff source-only.
+  if (isPackaged) return { codexAllowed: platform === 'win32' };
   if (platform !== 'linux' || arch !== 'arm64' || env.SCENIX_CODEX_HANDOFF_ACCEPTANCE !== '1') {
     return { codexAllowed: true };
   }

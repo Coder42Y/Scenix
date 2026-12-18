@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { customProviderConfig, listProviders } from '../src/providers.mjs';
 
@@ -58,14 +59,14 @@ test('the unattended binding accepts only the dedicated loopback fixture', async
 });
 
 test('the runtime benchmark has a credential-free startup help path', async () => {
-  const entry = new URL('../bench/run.mjs', import.meta.url);
-  const { stdout } = await promisify(execFile)(process.execPath, [entry.pathname, '--help']);
+  const entry = fileURLToPath(new URL('../bench/run.mjs', import.meta.url));
+  const { stdout } = await promisify(execFile)(process.execPath, [entry, '--help']);
   assert.match(stdout, /node bench\/run\.mjs/);
   assert.match(stdout, /SCENIX_RUNTIME/);
   const env = { ...process.env, SCENIX_PROVIDER: 'fixture' };
   delete env.SCENIX_MODEL;
   delete env.SCENIX_RUNTIME;
-  await assert.rejects(promisify(execFile)(process.execPath, [entry.pathname], { env }), /SCENIX_PROVIDER 和 SCENIX_MODEL 需要同时设置/);
+  await assert.rejects(promisify(execFile)(process.execPath, [entry], { env }), /SCENIX_PROVIDER 和 SCENIX_MODEL 需要同时设置/);
 });
 
 test('a custom provider becomes an openai-compatible provider config', () => {

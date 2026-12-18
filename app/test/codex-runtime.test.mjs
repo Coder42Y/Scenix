@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { access, chmod, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildCodexArgs, codexRuntime } from '../src/runtimes/codex.mjs';
 import { buildDashboardHandoff, canvasAnalysisKey, createHandoffSummaryStore, locateHandoffLauncher, prepareCodexTurn } from '../src/runtimes/codex-handoff.mjs';
@@ -11,6 +11,7 @@ import { startToolServer } from '../src/mcp-server.mjs';
 import { openCliWorkspace } from '../src/workspace-runtime.mjs';
 import { createPermissions, writeApprovedExport } from '../src/project-runtime.mjs';
 import { observedCodexChild } from './fixtures/observed-codex-child.mjs';
+import { testExecutable } from './fixtures/runtime-cli.mjs';
 
 const schema = [{ name: 'region', type: 'VARCHAR' }, { name: 'orders', type: 'BIGINT' }];
 const handoff = buildDashboardHandoff({ columns: schema, query: { title: '标题', dimension: 'region', metric: 'orders', aggregation: 'sum' } });
@@ -76,7 +77,8 @@ test('a gated summary persists locally and only strictly scoped facts from the l
   const stamp = 'a'.repeat(64);
   const analysisKey = canvasAnalysisKey(stamp, handoff.canvas);
   await createHandoffSummaryStore(path).save(turn.finish(), analysisKey);
-  assert.equal((await stat(path)).mode & 0o777, 0o600);
+  // Windows exposes a synthesized mode, not the effective NTFS ACL.
+  if (process.platform !== 'win32') assert.equal((await stat(path)).mode & 0o777, 0o600);
   const saved = await createHandoffSummaryStore(path).load();
   assert.deepEqual(saved, { ...summary, analysisKey });
   const query = { ...handoff.canvas, title: 'PRIVATE_TITLE', rows: ['RAW_ROW'], password: 'PRIVATE_KEY' };
@@ -108,7 +110,11 @@ test('missing verified canvas requires clarification and never opens a chart wri
   assert.match(turn.prompt('继续'), /澄清/);
 });
 
-test('isolated workspace CLI receives only the local handoff via stdin and can change the chart through MCP', async t => {
+// The isolated handoff launcher is Linux ARM64-only. Its integration fixtures
+// require executable shebang scripts and POSIX signal handling.
+const isolatedLauncherSkip = process.platform === 'win32' && 'Requires a POSIX launcher and SIGTERM';
+
+test('isolated workspace CLI receives only the local handoff via stdin and can change the chart through MCP', { skip: isolatedLauncherSkip }, async t => {
   const profile = await mkdtemp(join(tmpdir(), 'scenix-handoff-test-'));
   t.after(() => rm(profile, { recursive: true, force: true }));
   const launcher = join(profile, 'launcher');
@@ -180,7 +186,7 @@ const profileId = readFileSync(${JSON.stringify(identity)}, 'utf8');
 
 for (const ending of ['deny', 'disconnect', 'dispose', 'deadline', 'revoke', 'revoke-before-write', 'revoke-after-write-start']) {
   // Exercise the actual host timer, not a launcher timeout or a test abort.
-  test(`isolated workspace ${ending} revokes the pending export before the child exits`, { timeout: ending === 'deadline' ? 45_000 : 8000 }, async t => {
+  test(`isolated workspace ${ending} revokes the pending export before the child exits`, { skip: isolatedLauncherSkip, timeout: ending === 'deadline' ? 45_000 : 8000 }, async t => {
     const profile = await mkdtemp(join(await realpath(tmpdir()), 'scenix-approval-cli-test-'));
     const child = await observedCodexChild(profile);
     t.after(async () => {
@@ -273,7 +279,7 @@ for (const ending of ['deny', 'disconnect', 'dispose', 'deadline', 'revoke', 're
   });
 }
 
-test('Codex policy denies packaged apps before considering the source handoff opt-in', async t => {
+test('only Windows packages allow ordinary Codex and only Linux ARM64 source supports isolated handoff', async t => {
   const { resolveCodexPolicy } = await import('../src/runtimes/codex-handoff.mjs');
   const profile = await mkdtemp(join(tmpdir(), 'scenix-codex-policy-'));
   t.after(() => rm(profile, { recursive: true, force: true }));
@@ -284,15 +290,18 @@ test('Codex policy denies packaged apps before considering the source handoff op
   const env = { SCENIX_CODEX_HANDOFF_ACCEPTANCE: '1', SCENIX_CODEX_HANDOFF_LAUNCHER: launcher,
     SCENIX_CODEX_HANDOFF_LAUNCHER_SHA256: pin, SCENIX_CODEX_HANDOFF_PROFILE_ID: 'qa-codex' };
   const source = { isPackaged: false, platform: 'linux', arch: 'arm64', env };
-  for (const platform of ['darwin', 'linux']) {
-    assert.deepEqual(await resolveCodexPolicy({ ...source, isPackaged: true, platform }), { codexAllowed: false });
+  for (const platform of ['darwin', 'linux', 'win32']) {
+    for (const settings of [{ arch: 'x64', env: {} }, { arch: 'arm64', env }]) {
+      const policy = await resolveCodexPolicy({ isPackaged: true, platform, ...settings });
+      assert.deepEqual(policy, { codexAllowed: platform === 'win32' }, `${platform} ${settings.arch} package`);
+    }
   }
   assert.deepEqual(await resolveCodexPolicy(source), { codexAllowed: true,
     isolatedCodex: { executable: await realpath(launcher), sha256: pin, profileId: 'qa-codex' } });
   assert.deepEqual(await resolveCodexPolicy({ ...source, env: { ...env, SCENIX_CODEX_HANDOFF_PROFILE_ID: '' } }), { codexAllowed: false });
   assert.deepEqual(await resolveCodexPolicy({ ...source, env: { ...env, SCENIX_CODEX_HANDOFF_LAUNCHER_SHA256: '0'.repeat(64) } }),
     { codexAllowed: false });
-  for (const options of [{ env: {} }, { arch: 'x64' }, { platform: 'darwin' }]) {
+  for (const options of [{ env: {} }, { arch: 'x64' }, { platform: 'darwin' }, { platform: 'win32' }]) {
     assert.deepEqual(await resolveCodexPolicy({ ...source, ...options }), { codexAllowed: true });
   }
 });
@@ -303,7 +312,7 @@ test('a disabled Codex workspace rejects an existing binding before starting too
   assert.throws(() => openCliWorkspace({ binding: { id: 'codex', executable: fake.path }, project: {},
     codexAllowed: false, toolOptions: {}, onText() {}, getServer() { requests++; } }), /Codex.*不可用/);
   assert.equal(requests, 0);
-  await assert.rejects(access(join(dirname(fake.path), 'run.json')), { code: 'ENOENT' });
+  await assert.rejects(fake.run(), { code: 'ENOENT' });
 });
 
 const mcp = { url: 'http://127.0.0.1:1/mcp/x', token: 'secret-token', headers: { authorization: 'Bearer secret-token' } };
@@ -319,7 +328,7 @@ const emit = event => process.stdout.write(JSON.stringify(event) + '\\n');
 ${behaviour}
 `);
   await chmod(path, 0o755);
-  return { path, run: async () => JSON.parse(await readFile(join(directory, 'run.json'), 'utf8')) };
+  return { path: testExecutable(path), run: async () => JSON.parse(await readFile(join(directory, 'run.json'), 'utf8')) };
 }
 
 const base = { prompt: '嗨', cwd: tmpdir(), mcp, systemPrompt: 'sys', toolNames: [], onText() {} };

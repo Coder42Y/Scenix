@@ -257,7 +257,8 @@ function Onboarding({ repair, initialRecovery, onReady, restoreBuiltin = false, 
         <button type="button" className="ob-button ob-ghost" disabled={scanning} onClick={scan}>重新检测</button>
       </>}
       {step === 'account' && <>
-        <p className="ob-lead">{restoreBuiltin ? '重新验证 Scenix 内置账号；本机 Runtime 和现有项目不受影响。' : '登录凭据使用 macOS 钥匙串保护。'}</p>
+        <p className="ob-lead">{restoreBuiltin ? '重新验证 Scenix 内置账号；本机 Runtime 和现有项目不受影响。' :
+          window.scenix.platform === 'darwin' ? '登录凭据使用 macOS 钥匙串保护。' : '登录凭据由当前系统账户加密保护。'}</p>
         <button type="button" className="ob-button ob-primary ob-wide" disabled={Boolean(busy) || !catalog?.subscriptions.some(item => item.id === 'openai-codex' && item.enabled)} onClick={() => authenticate('oauth')}><OnboardingIcon name="login" />用 ChatGPT 账号登录</button>
         <p className="ob-or">也可以</p>
         <Section label="其他订阅"><div className="ob-providers">

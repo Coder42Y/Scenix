@@ -53,7 +53,7 @@ test('the independent process assertion rejects approval revocation observed onl
     try { await child.release(); } finally { await rm(dir, { recursive: true, force: true }); }
   });
   const ready = Promise.withResolvers();
-  const { result } = runJsonLines({ executable: child.launcher, args: [], cwd: dir, stdin: '',
+  const { result } = runJsonLines({ executable: process.execPath, args: [child.launcher], cwd: dir, stdin: '',
     onEvent(event) { child.identify(event.item.text); ready.resolve(); },
     conclude({ code }) { assert.equal(code, 0); },
   });

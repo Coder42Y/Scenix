@@ -17,6 +17,20 @@ async function setup(t, rows) {
   return query => runCsv({ operation: 'aggregate', database, query, selected: null, includeOptions: true });
 }
 
+test('UTF-8 JSON preserves Unicode paths, labels and queries across the Python pipe', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'Scenix 中文 测试-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const source = join(directory, '订单 明细.csv');
+  const database = join(directory, '数据.duckdb');
+  await writeFile(source, '地区,金额\n华北,12\n华东,8\n华北,3\n');
+  const { profile } = await runCsv({ operation: 'import', database, source });
+  assert.deepEqual(profile.columns.map(c => c.name), ['地区', '金额']);
+  const { rows } = await runCsv({
+    operation: 'aggregate', database, query: { dimension: '地区', metric: '金额' }, selected: null, includeOptions: false,
+  });
+  assert.deepEqual(Object.fromEntries(rows.map(row => [row.label, row.value])), { 华北: 15, 华东: 8 });
+});
+
 test('value sort returns the top groups and reports the total', async t => {
   const rows = ['city,amount'];
   for (let index = 1; index <= 30; index++) rows.push(`c${String(index).padStart(2, '0')},${index}`);
