@@ -43,7 +43,7 @@ export function openCliWorkspace({ binding, project, profile, getServer, toolOpt
       const work = new Set();
       const scopedTools = { ...toolOptions, exportDashboard: toolOptions.exportDashboard && (() => {
         approval?.start();
-        return toolOptions.exportDashboard(signal, approval?.check, Boolean(approval));
+        return toolOptions.exportDashboard(signal, approval?.check, Boolean(approval), approval && (() => approval.stop()));
       }) };
       const tools = createTools(scopedTools);
       if (mediated) tools.tools.push(textReadTool({ cwd: project.folder ?? profile, policy: 'ask', ask: summary => requestRead(summary, signal) }));

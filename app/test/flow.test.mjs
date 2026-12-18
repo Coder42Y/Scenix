@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, readdir, readFile, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -647,18 +647,24 @@ const fs = require('node:fs');
   await assert.rejects(stat(ordinaryMarker), { code: 'ENOENT' });
 });
 
-test('Electron makes isolated Codex exports once-only and revokes pending approval from the project UI', {
-  timeout: 45000,
+for (const policy of ['ask', 'allow-all']) test(`Electron revokes isolated Codex exports from the project UI under ${policy}`, {
+  timeout: 65000,
   skip: process.platform !== 'linux' || process.arch !== 'arm64' || Boolean(process.env.SCENIX_TEST_EXECUTABLE),
 }, async t => {
   const rig = await setup(t);
   const home = join(rig.profile, 'electron');
-  const folder = join(rig.profile, 'Synthetic project');
-  const dataset = join(folder, 'fixture.csv');
   const launcher = join(rig.profile, 'isolated-launcher');
   await mkdir(home);
-  await mkdir(folder);
-  await writeFile(dataset, 'month,region,orders\n1,north,10\n2,south,20\n');
+  const projects = await Promise.all(['Pending', 'Before-write', 'After-start'].map(async label => {
+    const folder = join(await realpath(rig.profile), label);
+    const id = createHash('sha256').update(folder).digest('hex');
+    await mkdir(folder);
+    await writeFile(join(folder, 'fixture.csv'), 'month,region,orders\n1,north,10\n2,south,20\n');
+    const { dev, ino, birthtimeNs } = await stat(folder, { bigint: true });
+    if (policy === 'allow-all') await writeFile(join(home, `permissions-${id}`), policy);
+    return { id, folder, label, folderIdentity: `${dev}:${ino}:${birthtimeNs}` };
+  }));
+  await writeFile(join(home, 'projects.json'), JSON.stringify(projects));
   await writeFile(join(home, 'onboarding.json'), JSON.stringify({ format: 1, diskAccess: 'ask', runtimes: [
     { id: 'codex', model: 'default', effort: 'default' },
   ] }));
@@ -686,53 +692,107 @@ const assert = require('node:assert/strict');
   await writeFile(launcher, source, { mode: 0o700 });
   const app = await rig.launch({ handoff: { launcher, sha256: createHash('sha256').update(source).digest('hex') } });
   const page = await app.firstWindow();
-  await app.evaluate(({ dialog }, folder) => {
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
-  }, folder);
-  await page.getByRole('button', { name: '新建对话' }).click();
-  const { id } = await page.evaluate(async () => (await window.scenix.projects()).find(project => project.label === 'Synthetic project'));
-  const trust = join(home, `permissions-${id}`);
-  await writeFile(trust, 'allow-all');
-  // Reload the same source App so the UI observes the existing persisted trust.
-  await rig.close();
-  const reopened = await rig.launch({ handoff: { launcher, sha256: createHash('sha256').update(source).digest('hex') } });
-  const workbench = await reopened.firstWindow();
-  await workbench.getByRole('button', { name: 'Synthetic project' }).click();
-  const pane = workbench.locator('.project-pane:visible');
-  await pane.getByLabel('导入 CSV').setInputFiles(dataset);
-  await pane.getByText('fixture.csv', { exact: true }).waitFor();
-  await workbench.evaluate(async id => {
-    await window.scenix.request(id, { kind: 'runtime-choice', id: 'codex', model: 'default', effort: 'default' });
+  await page.evaluate(() => {
+    window.syntheticApprovals = {};
+    window.syntheticScopes = {};
     window.scenix.onEvent(event => {
-      if (event.workspaceId === id && event.type === 'approval' && event.approval) window.lastSyntheticApproval = event.approval.id;
+      if (event.type === 'approval' && event.approval) window.syntheticApprovals[event.workspaceId] = event.approval.id;
+      if (event.type === 'permission-scope') window.syntheticScopes[event.workspaceId] = event.scope;
     });
-  }, id);
-  const approval = pane.getByRole('group', { name: '操作审批' });
-  const prompt = async text => {
-    await pane.getByRole('textbox', { name: '问题' }).fill(text);
-    await pane.getByRole('button', { name: '发送', exact: true }).click();
-    await approval.waitFor();
-    return await workbench.evaluate(() => window.lastSyntheticApproval);
-  };
-  const decide = (approvalId, choice) => workbench.evaluate(({ id, approvalId, choice }) =>
-    window.scenix.request(id, { kind: 'permission-decision', id: approvalId, choice }), { id, approvalId, choice });
-  const exports = async () => (await readdir(folder)).filter(name => name.startsWith('scenix-dashboard-'));
-  const first = await prompt('First export');
-  assert.deepEqual(await exports(), []);
-  assert.equal(await approval.getByRole('button', { name: '始终允许所有操作' }).count(), 0);
-  await assert.rejects(decide(first, 'always'), /单次批准/);
-  await approval.getByRole('button', { name: '允许一次' }).click();
-  const next = await prompt('Second export');
-  assert.notEqual(next, first);
-  assert.equal((await exports()).length, 1);
-  assert.equal(await readFile(trust, 'utf8'), 'allow-all');
-  await assert.rejects(decide(first, 'once'), /结束/);
-  await pane.getByRole('button', { name: '恢复逐次审批' }).click();
-  await approval.waitFor({ state: 'hidden' });
-  await assert.rejects(decide(next, 'once'), /结束/);
-  assert.equal((await exports()).length, 1);
-  await pane.getByRole('button', { name: '恢复逐次审批' }).waitFor({ state: 'hidden' });
-  assert.equal(await readFile(trust, 'utf8'), 'ask');
+  });
+  for (const { id, folder, label } of projects) {
+    await page.getByRole('button', { name: label, exact: true }).click();
+    const pane = page.locator('.project-pane:visible');
+    await pane.getByLabel('导入 CSV').setInputFiles(join(folder, 'fixture.csv'));
+    await pane.getByText('fixture.csv', { exact: true }).waitFor();
+    await page.evaluate(id => window.scenix.request(id, { kind: 'runtime-choice', id: 'codex', model: 'default', effort: 'default' }), id);
+    const approval = pane.getByRole('group', { name: '操作审批' });
+    const draft = pane.getByRole('textbox', { name: '问题' });
+    const prompt = async text => {
+      await draft.fill(text);
+      await pane.getByRole('button', { name: '发送', exact: true }).click();
+      await approval.waitFor({ timeout: 7000 });
+      return await page.evaluate(id => window.syntheticApprovals[id], id);
+    };
+    const decide = (approvalId, choice) => page.evaluate(({ id, approvalId, choice }) =>
+      window.scenix.request(id, { kind: 'permission-decision', id: approvalId, choice }), { id, approvalId, choice });
+    const exports = async () => (await readdir(folder)).filter(name => name.startsWith('scenix-dashboard-'));
+    const trust = join(home, `permissions-${id}`);
+    const once = approval.getByRole('button', { name: '允许一次' });
+    const revoke = pane.getByRole('button', { name: /撤销本轮权限|恢复逐次审批/ });
+    if (label !== 'Pending') {
+      // Test-only main-process hooks pin the exact pre-admission and admitted
+      // windows. All clicks still go through the production renderer and IPC.
+      await app.evaluate((_electron, { folder, before }) => {
+        const fs = process.getBuiltinModule('fs/promises');
+        const { syncBuiltinESMExports } = process.getBuiltinModule('module');
+        const { realpath, writeFile } = fs;
+        const gate = Promise.withResolvers();
+        const reached = Promise.withResolvers();
+        let starts = 0;
+        let armed = false;
+        fs.realpath = (...args) => {
+          if (!armed || !before || args[0] !== folder) return realpath(...args);
+          reached.resolve();
+          return gate.promise.then(() => realpath(...args));
+        };
+        fs.writeFile = (...args) => {
+          const operation = writeFile(...args);
+          if (typeof args[0] !== 'string' || !args[0].startsWith(`${folder}/scenix-dashboard-`)) return operation;
+          starts++;
+          if (before) return operation;
+          reached.resolve();
+          return Promise.all([operation, gate.promise]).then(([result]) => result);
+        };
+        syncBuiltinESMExports();
+        globalThis.syntheticExportGate = { reached: reached.promise, release: gate.resolve, arm() { armed = true; }, restore() {
+          fs.realpath = realpath;
+          fs.writeFile = writeFile;
+          syncBuiltinESMExports();
+          return starts;
+        } };
+      }, { folder, before: label === 'Before-write' });
+    }
+    let pending = await prompt('First export');
+    assert.deepEqual(await exports(), []);
+    assert.equal(await approval.getByRole('button', { name: '始终允许所有操作' }).count(), 0);
+    await assert.rejects(decide(pending, 'always'), /单次批准/);
+    let expected = 0;
+    if (label === 'Pending') {
+      const previous = pending;
+      const oldScope = await page.evaluate(id => window.syntheticScopes[id], id);
+      await once.click();
+      pending = await prompt('Second export');
+      assert.notEqual(pending, previous);
+      await assert.rejects(decide(previous, 'deny'), /结束/);
+      assert.match(oldScope, /^[\da-f-]{36}$/);
+      await assert.rejects(page.evaluate(({ id, scope }) => window.scenix.request(id, { kind: 'permission-revoke', scope }),
+        { id, scope: oldScope }), /结束/);
+      assert.equal((await exports()).length, ++expected);
+    } else {
+      await app.evaluate(() => globalThis.syntheticExportGate.arm());
+      await once.click();
+      await app.evaluate(() => Promise.race([globalThis.syntheticExportGate.reached,
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Test export boundary was not reached')), 5000).unref())]));
+      await approval.waitFor({ state: 'hidden' });
+      if (label === 'Before-write') assert.deepEqual(await exports(), []);
+      else expected++;
+    }
+    try {
+      await revoke.click({ timeout: 4000 });
+      await approval.waitFor({ state: 'hidden' });
+      await revoke.waitFor({ state: 'hidden' });
+      await assert.rejects(decide(pending, 'once'), /结束/);
+    } finally {
+      if (label !== 'Pending') await app.evaluate(() => globalThis.syntheticExportGate.release());
+    }
+    await draft.waitFor();
+    await pane.getByRole('alert').filter({ hasText: '本机 Runtime 未完成' }).waitFor({ timeout: 5000 });
+    if (label !== 'Pending') assert.equal(await app.evaluate(() => globalThis.syntheticExportGate.restore()), expected);
+    assert.equal((await exports()).length, expected);
+    if (policy === 'allow-all') assert.equal(await readFile(trust, 'utf8'), 'ask');
+    else await assert.rejects(stat(trust), { code: 'ENOENT' });
+  }
 });
 
 test('the workbench keeps the same composer across the drawer breakpoint and exposes narrow session navigation', { timeout: 25000 }, async t => {

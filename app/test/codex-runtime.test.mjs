@@ -178,7 +178,7 @@ const profileId = readFileSync(${JSON.stringify(identity)}, 'utf8');
   assert.equal(charts.length, 1);
 });
 
-for (const ending of ['disconnect', 'dispose', 'deadline', 'revoke', 'revoke-before-write', 'revoke-after-write-start']) {
+for (const ending of ['deny', 'disconnect', 'dispose', 'deadline', 'revoke', 'revoke-before-write', 'revoke-after-write-start']) {
   // Exercise the actual host timer, not a launcher timeout or a test abort.
   test(`isolated workspace ${ending} revokes the pending export before the child exits`, { timeout: ending === 'deadline' ? 45_000 : 8000 }, async t => {
     const profile = await mkdtemp(join(await realpath(tmpdir()), 'scenix-approval-cli-test-'));
@@ -210,13 +210,13 @@ for (const ending of ['disconnect', 'dispose', 'deadline', 'revoke', 'revoke-bef
       isolatedCodex, onText(text) { child.identify(text); ready.resolve(); }, getServer: () => ({
         addSession(...args) { return session = server.addSession(...args); },
       }), toolOptions: {
-        exportDashboard: async (signal, checkActive, onceOnly) => {
+        exportDashboard: async (signal, checkActive, onceOnly, onDeny) => {
           try {
             const result = await writeApprovedExport({ permissions, project, filename: 'synthetic.csv', onceOnly,
               contents: () => {
                 if (ending === 'revoke-after-write-start') queueMicrotask(() => workspace.revoke());
                 return 'group,total\na,2\n';
-              }, signal, checkActive, resolveFolder: ending === 'revoke-before-write' ? () => {
+              }, signal, checkActive, onDeny, resolveFolder: ending === 'revoke-before-write' ? () => {
                 checking.resolve();
                 return folder.promise;
               } : undefined,
@@ -243,6 +243,7 @@ for (const ending of ['disconnect', 'dispose', 'deadline', 'revoke', 'revoke-bef
     t.after(() => client.destroy());
     client.end(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'export_dashboard_csv' } }));
     const id = await Promise.race([ask.promise, turn.then(() => assert.fail('child ended before approval'))]);
+    if (ending === 'deny') await permissions.decide({ id, choice: 'deny' });
     if (ending === 'disconnect') client.destroy();
     if (ending === 'dispose') workspace.dispose();
     if (ending === 'revoke') workspace.revoke();
@@ -258,6 +259,8 @@ for (const ending of ['disconnect', 'dispose', 'deadline', 'revoke', 'revoke-bef
     await assert.rejects(permissions.decide({ id, choice: 'always' }), /结束/);
     await assert.rejects(permissions.decide({ id, choice: 'once' }), /结束/);
     child.requireAlive(aliveAtRevocation);
+    assert.equal((await list()).status, 404, 'old route must already be closed');
+    child.requireAlive(aliveAtRevocation);
     await child.waitForTerm();
     await child.release();
     await child.waitForExit();
@@ -265,7 +268,7 @@ for (const ending of ['disconnect', 'dispose', 'deadline', 'revoke', 'revoke-bef
     await turn; // Only synchronizes workspace cleanup; exit was observed independently.
     const committed = ending === 'revoke-after-write-start';
     if (committed) assert.equal(await exportResult.promise, 'synthetic.csv');
-    else await assert.rejects(exportResult.promise, /结束|作废/);
+    else await assert.rejects(exportResult.promise, /结束|作废|拒绝/);
     assert.deepEqual((await readdir(profile)).sort(), ['exit-gate', 'launcher', 'legacy-codex', ...(committed ? ['synthetic.csv'] : []), 'term-seen']);
   });
 }
