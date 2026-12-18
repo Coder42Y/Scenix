@@ -881,6 +881,18 @@ test('the workbench keeps the same composer across the drawer breakpoint and exp
   await page.getByRole('heading', { name: 'Scenix', level: 1 }).waitFor();
   assert.equal(await page.locator('.toolbar-actions:visible button').count(), 1);
   assert.equal(await workbench.locator('.composer').evaluate(node => getComputedStyle(node).maxWidth), '760px');
+  if (process.platform === 'win32') {
+    await workbench.getByRole('heading', { name: '拖入 CSV 或 Excel 开始分析', exact: true }).waitFor();
+    const metrics = await workbench.evaluate(async area => {
+      await document.fonts.ready;
+      const get = selector => area.querySelector(selector).getBoundingClientRect();
+      return [get('.chat-empty').width, get('.composer button[type=submit]').width,
+        get('.composer button[type=submit]').height, area.querySelectorAll('input[type=file]').length,
+        document.fonts.check('600 22px "Scenix UI SC"', '销售'), document.fonts.check('400 13px "Inter Tight"', 'CSV')];
+    });
+    assert.deepEqual(metrics, [540, 30, 30, 1, true, true]);
+    await workbench.locator('.composer .import').getByText('附件').waitFor();
+  }
   const invalid = join(rig.profile, 'invalid.txt');
   await writeFile(invalid, 'not a dataset');
   await workbench.getByLabel('导入 CSV').setInputFiles(invalid);
@@ -984,6 +996,8 @@ test('the workbench inverts controls and keyboard focus without calling the mode
         .map(name => theme.getPropertyValue(name).trim());
     });
     assert.deepEqual(tokens, [bg, surface, accent, foreground, accent, info], colorScheme);
+    // Let the design's color transition settle before sampling the final colors.
+    await send.evaluate(node => Promise.allSettled(node.getAnimations().map(a => a.finished)));
     assert.deepEqual(await send.evaluate(node => {
       const style = getComputedStyle(node);
       return [style.backgroundColor, style.color, style.outlineColor, style.outlineStyle, style.outlineWidth];
@@ -1058,6 +1072,7 @@ test('dashboard versions stay inline until selected and survive reopening the wo
   const gridColumns = () => panel.locator('.artifact-charts').evaluate(node => getComputedStyle(node).gridTemplateColumns.split(' ').length);
   assert.equal(await gridColumns(), 1);
   await panel.getByRole('button', { name: '全屏', exact: true }).click();
+  await panel.getByRole('button', { name: '退出全屏', exact: true }).waitFor();
   assert.equal(await gridColumns(), 2);
   assert.equal(await draft.isVisible(), false);
   await page.waitForFunction(previous => document.querySelector('[data-chart] svg').getBoundingClientRect().width > previous, splitChartWidth, { timeout: 4000 });
@@ -1208,7 +1223,7 @@ for (const [rejectionType, recovery] of a2uiRejectionCases) {
       assert.equal(await dashboard.count(), 0);
       assert.equal(await chat.locator('[data-chart] svg').count(), 0);
       assert.equal(await alert.isVisible(), true, 'expected a visible alert after the model stopped');
-      assert.match(await alert.innerText(), /未能生成.*请重试/);
+      assert.match(await alert.innerText(), process.platform === 'win32' ? /未能生成.*，重试/ : /未能生成.*请重试/);
       await input.fill('只回复文字');
       await input.press('Enter');
       await chat.getByText('这次只回复文字。', { exact: true }).waitFor({ timeout: 8000 });
@@ -1216,6 +1231,7 @@ for (const [rejectionType, recovery] of a2uiRejectionCases) {
       assert.equal(await alert.count(), 0);
     } else if (recovery === 'dashboard') {
       await dashboard.click();
+      await panel.waitFor();
       assert.equal(await dashboard.getAttribute('aria-pressed'), 'true');
       const plot = panel.locator('[data-chart] svg');
       await plot.locator('[aria-label="month: 1; 数值: 30"]').waitFor({ timeout: 8000 });
@@ -1253,7 +1269,7 @@ test('notification navigation reveals the originating approval without deciding 
   await orderCard(page).click();
   const panel = artifactPanel(page);
   await panel.getByRole('button', { name: '导出 CSV' }).click();
-  await panel.getByRole('alert').filter({ hasText: '请将 CSV 导出到项目文件夹内。' }).waitFor();
+  await panel.getByRole('alert').filter({ hasText: process.platform === 'win32' ? '将 CSV 导出到项目文件夹内。' : '请将 CSV 导出到项目文件夹内。' }).waitFor();
   await assert.rejects(readFile(outside), { code: 'ENOENT' });
   await panel.getByRole('button', { name: '关闭' }).click();
   await page.setViewportSize({ width: 1040, height: 750 });

@@ -1,0 +1,129 @@
+/* Windows renderer only. Mirrors docs/design/shell/design.src/styles.css
+   with the production selectors and real Canvas actions. */
+.artifact-card {
+  border: 0;
+  transition: background-color 120ms var(--ease), box-shadow 120ms var(--ease);
+}
+.artifact-card:disabled { opacity: .45; cursor: not-allowed; }
+.artifact-icon { border-radius: 10px; }
+.artifact-card > .icon { color: var(--text-muted); }
+.artifact-summary { min-width: 0; }
+.artifact-summary strong { font-weight: 600; }
+.artifact-summary small { margin-top: 2px; font: 12px var(--mono); }
+.artifact-progress .artifact-summary small {
+  color: var(--danger); font-family: inherit; white-space: normal; overflow-wrap: anywhere;
+}
+.artifact-viewing { color: var(--accent); font-weight: 600; white-space: nowrap; }
+@media (prefers-color-scheme: dark) {
+  .artifact-card:not([aria-pressed="true"]) {
+    box-shadow: 0 0 0 1px oklch(.32 0 0), var(--lift);
+  }
+}
+
+/* The native fieldset still groups approval actions for keyboard and screen readers. */
+.approval {
+  width: 100%; max-width: 440px; padding: 14px; border: 0;
+  background: var(--surface); box-shadow: var(--lift);
+}
+.approval legend { float: left; padding: 0; margin-bottom: 4px; }
+.approval p { clear: both; margin: 0; font: 12px/1.6 var(--mono); color: var(--text-muted); overflow-wrap: anywhere; }
+.approval > div { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.approval button:nth-child(2):last-child { grid-column: 1 / -1; }
+.approval button.secondary { white-space: normal; }
+
+.artifact-header {
+  position: sticky; top: 0; z-index: 2; height: 48px; min-width: 0;
+  gap: 10px; padding: 0 14px 0 18px;
+  background: color-mix(in oklch, var(--surface) 82%, transparent);
+  backdrop-filter: saturate(180%) blur(16px);
+}
+.artifact-heading h2 { font-weight: 600; }
+.artifact-source { flex-shrink: 2; }
+.artifact-actions { align-items: center; }
+.artifact-actions .secondary:not(.icon-button), .canvas-controls :is(button, .import), .approval button.secondary {
+  min-height: 30px; padding: 4px 14px; border: 0; background: var(--tint);
+  color: var(--text); font-weight: 500; line-height: 1.25;
+}
+.artifact-actions .secondary:not(.icon-button):enabled:hover,
+.canvas-controls :is(button:enabled, .import:has(input:enabled)):hover,
+.approval button.secondary:enabled:hover { background: color-mix(in oklch, var(--tint) 80%, var(--text)); }
+.artifact-actions .icon-button {
+  width: 28px; height: 28px; padding: 0; border: 0;
+  color: var(--text-muted); background: transparent;
+}
+.artifact-actions .icon-button:enabled:hover { color: var(--text); background: var(--tint); }
+.artifact-version {
+  height: 28px; padding: 0 8px; border: 0; background: transparent;
+  font-weight: 600; text-align: left;
+}
+.artifact-version:enabled:hover { background: var(--tint); }
+@supports (appearance: base-select) {
+  .artifact-version, .artifact-version::picker(select) { appearance: base-select; }
+  .artifact-version { display: block; overflow: hidden; padding-right: 24px; position: relative; }
+  .artifact-version::picker-icon { position: absolute; top: 50%; right: 6px; translate: 0 -50%; }
+  .artifact-version::picker(select) {
+    width: min(296px, 90vw); max-height: min(60vh, 360px); padding: 6px;
+    border: 0; border-radius: 12px; background: var(--surface); color: var(--text); box-shadow: var(--float);
+  }
+  .artifact-version option {
+    gap: 8px; padding: 7px 8px; border-radius: 8px;
+    font-size: 12.5px; font-weight: 500; white-space: normal; overflow-wrap: anywhere;
+  }
+  .artifact-version option::checkmark { order: 1; margin-left: auto; color: var(--accent); }
+  .artifact-version option:hover { background: var(--tint); }
+  .artifact-version option:checked { background: var(--accent-soft); }
+}
+
+.artifact-scroll { min-width: 0; min-height: 0; padding: 20px 22px 28px; }
+.canvas-controls, .artifact-scroll .filter { padding-bottom: 12px; }
+.canvas-controls select, .artifact-scroll .filter select { min-width: 0; min-height: 30px; }
+.canvas-controls :is(button, .import) { padding-inline: 10px; }
+.artifact-scroll .filter > span { overflow-wrap: anywhere; }
+.artifact-kpis { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.artifact-kpis > div, .artifact-chart, .artifact-table, .artifact-empty, .artifact-error, .artifact-skeleton {
+  padding: 18px; border: 0; box-shadow: var(--lift);
+}
+.artifact-kpis > div { container-type: inline-size; }
+.artifact-kpis dt, .artifact-kpis .metric-detail {
+  font-size: 12px; line-height: 1.55; color: var(--text-muted); font-weight: 400;
+}
+.artifact-kpis dd:not(.metric-detail) {
+  margin: 2px 0; font-weight: 600; font-size: clamp(20px, 17cqi, 32px);
+  line-height: 1.2; letter-spacing: -.035em; font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.artifact-kpis .metric-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artifact-chart h3, .artifact-table caption {
+  margin: 0 0 2px; font-size: 15px; font-weight: 600; letter-spacing: -.015em; overflow-wrap: anywhere;
+}
+.chart-note { margin: 0 0 12px; color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
+.artifact-chart [data-chart] { display: block; min-width: 0; max-width: 100%; }
+.artifact-chart [data-chart] svg { display: block; }
+.artifact-table { padding: 0; max-height: 50vh; }
+.artifact-table caption { padding: 16px 16px 4px; }
+.artifact-table :is(th, td) { height: 36px; padding: 0 12px; }
+.artifact-table th {
+  position: sticky; top: 0; background: var(--surface); color: var(--text-muted);
+  font-size: 12px; font-weight: 400;
+}
+.artifact-table :is(th, td):last-child { font: 12px var(--mono); font-variant-numeric: tabular-nums; }
+.artifact-table td:last-child { white-space: nowrap; }
+.artifact-table tr:last-child td { border: 0; }
+.artifact-table tbody tr:hover { background: color-mix(in oklch, var(--tint) 60%, transparent); }
+.artifact-empty { display: grid; place-items: center; min-height: 220px; text-align: center; color: var(--text-muted); }
+.artifact-error p, .chart-error p { border-left: 2px solid var(--danger); padding-left: 8px; }
+
+@container artifact (min-width: 680px) {
+  .artifact-charts { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+}
+@container artifact (width < 680px) {
+  .artifact-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container artifact (width < 520px) {
+  .artifact-header { padding-inline: 12px; }
+  .artifact-scroll { padding: 14px 12px 20px; }
+  .artifact-heading { flex-direction: column; align-items: flex-start; gap: 0; }
+  .artifact-heading :is(h2, .artifact-source) { max-width: 100%; }
+  .artifact-heading .artifact-version { padding-left: 0; }
+  .artifact-kpis > div, .artifact-chart { padding: 14px; }
+}

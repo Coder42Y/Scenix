@@ -1,13 +1,55 @@
 import { ChartView } from './charts.jsx';
 import { DataPicker, Icon } from './workbench.jsx';
 
+const isWindows = window.scenix.platform === 'win32';
+const numbers = isWindows && new Intl.NumberFormat('zh-CN', { maximumSignificantDigits: 15 });
+
+function metricLabel({ metric, aggregation }) {
+  return metric ? `${metric}（${aggregation === 'avg' ? '平均值' : '合计'}）` : '记录数';
+}
+
+// These are extrema of the visible result, which may be a filtered top N.
+function groupRange(rows) {
+  if (rows.length < 2) return [];
+  let high = rows[0], low = rows[0];
+  for (const row of rows) {
+    if (row.value > high.value) high = row;
+    if (row.value < low.value) low = row;
+  }
+  if (high.value === low.value) return [];
+  return [['当前最高值', high], ['当前最低值', low]].map(([name, item]) => {
+    const ties = rows.filter(row => row.value === item.value).length;
+    return { name, value: item.value, detail: ties > 1 ? `${ties} 个分组并列` : item.label };
+  });
+}
+
+function MetricCards({ artifact }) {
+  const { rows, selection } = artifact.dataModel;
+  const cards = [
+    { name: '源文件行数', value: artifact.source.rowCount, detail: '原始数据' },
+    { name: '当前显示分组', value: rows.length, detail: selection == null ? '未筛选' : `已选 · ${selection}` },
+    ...groupRange(rows),
+  ];
+  return cards.map(({ name, value, detail }) => {
+    const exact = numbers.format(value);
+    const label = exact.length <= 11 ? exact : value.toLocaleString('zh-CN', {
+      notation: Math.abs(value) < 1 ? 'scientific' : 'compact', maximumSignificantDigits: 5,
+    });
+    return <div key={name}>
+      <dt>{name}</dt>
+      <dd title={exact}>{label}</dd>
+      <dd className="metric-detail" title={detail}>{detail}</dd>
+    </div>;
+  });
+}
+
 export function ArtifactCard({ artifact, active, disabled, onOpen }) {
   return <button type="button" className="artifact-card" data-artifact-id={artifact.id} data-surface-id="csv-dashboard"
     aria-pressed={active} onClick={onOpen} disabled={disabled}>
     <span className="artifact-icon"><Icon name="chart" /></span>
     <span className="artifact-summary">
       <strong>{artifact.title}</strong>
-      <small>{artifact.source.name} · 2 项指标 · {artifact.tree.updateComponents.components.filter(item => item.component === 'Chart').length} 张图表 · 数据表</small>
+      <small>{artifact.source.name} · {isWindows ? 2 + groupRange(artifact.dataModel.rows).length : 2} 项指标 · {artifact.tree.updateComponents.components.filter(item => item.component === 'Chart').length} 张图表 · 数据表</small>
     </span>
     {active ? <span className="artifact-viewing">查看中</span> : <Icon name="next" />}
   </button>;
@@ -30,6 +72,8 @@ export function ArtifactPanel({ artifact, artifacts, mode, busy, pending, issue,
   const charts = components.filter(item => item.component === 'Chart');
   const filter = components.find(item => item.component === 'Filter');
   const { rows, selection, note } = artifact.dataModel;
+  const dimension = isWindows && (charts[0]?.spec?.encoding?.x?.title || artifact.dimension || '类别');
+  const metric = isWindows && metricLabel(artifact);
   const fullscreenLabel = mode === 'fullscreen' ? '退出全屏' : '全屏';
   return <aside className="artifact-panel" aria-label="可视化产出">
     <header className="artifact-header">
@@ -80,17 +124,23 @@ export function ArtifactPanel({ artifact, artifacts, mode, busy, pending, issue,
       <div className={`artifact-content${actions.layout === 'wide' ? ' artifact-content-wide' : ''}`}>
         {rows.length === 0 ? <p className="artifact-empty">当前筛选没有结果。试试其他筛选值。</p> : <>
           <dl className="artifact-kpis">
-            <div><dt>源文件行数</dt><dd>{artifact.source.rowCount.toLocaleString()}</dd></div>
-            <div><dt>当前显示分组</dt><dd>{rows.length.toLocaleString()}</dd></div>
+            {isWindows ? <MetricCards artifact={artifact} /> : <>
+              <div><dt>源文件行数</dt><dd>{artifact.source.rowCount.toLocaleString()}</dd></div>
+              <div><dt>当前显示分组</dt><dd>{rows.length.toLocaleString()}</dd></div>
+            </>}
           </dl>
           <div className="artifact-charts">
             {charts.map(chart => <section className="artifact-chart" key={chart.id} aria-label={artifact.title}>
+              {isWindows && <>
+                <h3>{artifact.title}</h3>
+                <p className="chart-note">{dimension} · {metric}</p>
+              </>}
               <ChartView specJson={JSON.stringify(chart.spec)} values={rows} />
             </section>)}
           </div>
           <div className="artifact-table">
-            <table><caption>聚合结果</caption><thead><tr><th scope="col">类别</th><th scope="col">数值</th></tr></thead>
-              <tbody>{rows.map(row => <tr key={row.label}><td>{row.label}</td><td>{row.value}</td></tr>)}</tbody>
+            <table><caption>聚合结果</caption><thead><tr><th scope="col">{dimension || '类别'}</th><th scope="col">{metric || '数值'}</th></tr></thead>
+              <tbody>{rows.map(row => <tr key={row.label}><td>{row.label}</td><td>{isWindows ? numbers.format(row.value) : row.value}</td></tr>)}</tbody>
             </table>
           </div>
         </>}

@@ -91,7 +91,7 @@ try {
     asar: true,
     overwrite: true,
     ignore: path => Boolean(path) && (
-      !/^\/(?:src|dist|node_modules)(?:\/|$)|^\/(?:package\.json|index\.html)$/.test(path)
+      !/^\/(?:src|dist|windows|node_modules)(?:\/|$)|^\/(?:package\.json|index\.html)$/.test(path)
       || /^\/src\/.*\.(?:jsx|css)$/.test(path)
       || /^\/node_modules\/(?:\.bin|\.package-lock\.json)(?:\/|$)/.test(path)
     ),

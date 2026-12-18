@@ -15,7 +15,9 @@ const access = [
 const unavailableSubscriptions = [
   ['github-copilot', 'GitHub Copilot'], ['kimi-coding', 'Kimi Code'], ['xai', 'xAI（Grok）'], ['openrouter', 'OpenRouter'],
 ];
-const textError = error => error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
+const setupText = text => window.scenix.platform === 'win32'
+  ? text.replace(/(^|[，。])请(?=重试|重新|检查|先|选择|使用|在浏览器)/g, '$1') : text;
+const textError = error => setupText(error.message.replace(/^Error invoking remote method '[^']+': Error: /, ''));
 
 export function defaultChoice(id, models) {
   const item = models[0];
@@ -148,7 +150,7 @@ function Onboarding({ repair, initialRecovery, onReady, restoreBuiltin = false, 
   useEffect(() => { heading.current?.focus(); }, [step]);
   async function loadCatalog() {
     try { setCatalog(await window.scenix.onboardingCatalog()); }
-    catch { setError('无法读取模型厂商，请重试。'); }
+    catch { setError(setupText('无法读取模型厂商，请重试。')); }
   }
   useEffect(() => {
     if (step === 'account' && !catalog) void loadCatalog();
@@ -175,7 +177,7 @@ function Onboarding({ repair, initialRecovery, onReady, restoreBuiltin = false, 
     setAccount(null);
     setError('');
     const mine = ++marker.current;
-    setBusy(type === 'oauth' ? '请在浏览器完成登录' : '正在测试连接');
+    setBusy(type === 'oauth' ? setupText('请在浏览器完成登录') : '正在测试连接');
     try {
       const result = await window.scenix.authenticate(type === 'oauth'
         ? { type, provider: 'openai-codex' }
@@ -234,15 +236,15 @@ function Onboarding({ repair, initialRecovery, onReady, restoreBuiltin = false, 
   }
   const titles = { runtime: '选择 Runtime', account: '登录模型账号', model: '模型和思考强度', disk: restoreBuiltin ? '确认凭据恢复' : '读取文件' };
   const keys = catalog?.apiKeys ?? [];
-  const form = <form className="ob-card" onSubmit={next}>
+  const form = <form className="ob-card" data-step={window.scenix.platform === 'win32' ? step : undefined} onSubmit={next}>
       <div className="ob-progress" aria-label={`第 ${at + 1} 步，共 ${route.length} 步`}>
         {route.map((id, index) => <i className={index <= at ? 'ob-current' : ''} key={id} />)}
         <span aria-hidden="true">{at + 1} / {route.length}</span>
       </div>
-      <h1 ref={heading} tabIndex={-1}>{titles[step]}</h1>
+      <h1 key={window.scenix.platform === 'win32' ? step : undefined} ref={heading} tabIndex={-1}>{titles[step]}</h1>
       {step === 'runtime' && <>
         <p className="ob-lead">Scenix 靠它跑分析，可多选。</p>
-        {repair && <p className="ob-note">已保存的配置无法恢复，请重新设置。</p>}
+        {repair && <p className="ob-note">{setupText('已保存的配置无法恢复，请重新设置。')}</p>}
         {scanning && <p role="status">正在检测本机 Runtime…</p>}
         <div className="ob-tiles">
           {Object.entries(runtimeLabel).map(([id, label]) => {
