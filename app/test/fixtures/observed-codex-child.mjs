@@ -13,12 +13,20 @@ export async function observedCodexChild(profile) {
   const gate = join(profile, 'exit-gate');
   const term = join(profile, 'term-seen');
   const script = `#!${process.execPath}
-const { watch, writeFileSync } = require('node:fs');
+const { readFileSync, writeFileSync } = require('node:fs');
 if (process.argv[2] === 'scenix-readiness') {
   console.log(JSON.stringify({ version: '0.177.4', auth: 'chatgpt', profileId: 'qa-codex' }));
   process.exit(0);
 }
-const watcher = watch(${JSON.stringify(gate)}, () => watcher.close());
+// Observe the durable exit gate instead of relying on a filesystem event.
+const gate = setInterval(() => {
+  try {
+    if (readFileSync(${JSON.stringify(gate)}, 'utf8') === 'exit') clearInterval(gate);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    clearInterval(gate); // The test removed its fixture during cleanup.
+  }
+}, 10);
 process.on('SIGTERM', () => writeFileSync(${JSON.stringify(term)}, 'TERM'));
 process.stdin.resume();
 console.log(JSON.stringify({type:'item.completed', item:{type:'agent_message', text:String(process.pid)}}));
