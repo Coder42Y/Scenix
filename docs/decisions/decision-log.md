@@ -45,4 +45,12 @@ SCEN-33 于 2026-12-07 按[工作台设计](../design/shell/DESIGN.md)移除第 
 
 会话测量基于 macOS 上的小型模拟对话。完整 Electron 应用的资源占用与 Windows 表现留到对应阶段验证。
 
+## Windows x64 开发恢复（2026-12-18）
+
+macOS 与 Windows 分工并行，沿用同一套 Electron、Pi、React 和数据工具。该安排取代路线图中 Windows 暂缓的排期。第 15 项的双端体验目标保留，发布节奏仍需按各平台验收结果确定。
+
+Windows 测试版使用每用户安装和免安装 ZIP。Python 与 Electron 通过 UTF-8 收发 JSON，随包携带 DuckDB 和 openpyxl，避免受系统代码页和开发机 Python 环境影响。Windows 的本机工具通过原生程序或已识别的 npm 入口启动，模型参数不交给命令解释器。
+
+Windows 安装版和免安装版允许检测、选择和恢复已登录的本机 Codex CLI。用户首次使用时需手动勾选，沿用 CLI 默认模型和现有文件权限提示。macOS、Linux 打包版继续禁用本机 Codex，Linux ARM64 的隔离交接仍限源码验收。
+
 当前开发先完成 macOS。Apple Silicon 安装包把 Pi 和本地 CSV 运行环境放进应用，安装验收以从 DMG 复制出的应用为准。

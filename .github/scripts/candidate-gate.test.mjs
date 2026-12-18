@@ -62,7 +62,7 @@ test('an old encrypted-only approval cannot authorize a plaintext upload', async
 });
 
 test('upload recheck reads live evidence after checksumming and immediately before upload', () => {
-  const workflow = readFileSync(new URL('../workflows/macos-candidate.yml', import.meta.url), 'utf8');
+  const workflow = readFileSync(new URL('../workflows/macos-candidate.yml', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
   const steps = workflow.split('\n      - ');
   const upload = steps.findIndex(step => step.startsWith('uses: actions/upload-artifact@'));
   assert.ok(upload > 1);

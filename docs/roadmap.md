@@ -1,17 +1,17 @@
 # Scenix Roadmap
 
-> 日期：2026-12-03｜范围：macOS（Apple Silicon）先行，Windows 暂缓
+> 更新于 2026-12-18。macOS（Apple Silicon）和 Windows x64 并行开发，各平台分别验收。
 > 依据：[PRD](prd/PRD.md) 第 7、9 节，[决策日志](decisions/decision-log.md)
 
 ## 当前基线
 
-已有：项目会话、A2UI 内联渲染、Chat-First 产出卡片与按需展开的可视化面板、Chart、本地 CSV 筛选、Canvas 保存与刷新、审批卡片、3 并发、macOS DMG 打包。
+已有项目会话、首次配置、凭据保护、A2UI 内联渲染、Chat-First 产出卡片、可视化面板、CSV 和 XLSX 本地分析、Canvas 保存与刷新、后台审批和三任务并发。macOS 有 DMG 打包流程。Windows 采用同一套应用代码，提供 x64 免安装版和用户级安装包构建脚本。
 
-缺口：hero 场景成功率无数据、onboarding 与 keychain、Excel、更新通道、签名公证、零指导验收。
+2026-12-18 Windows x64 本地测试版（基于 `dev@347e17b`）已通过临时目录安装、卸载和原目录覆盖安装。打包后的 Electron 使用本机回环测试模型，已验证加密凭据重启恢复、审批回跳、中文 CSV 出图与筛选、保存重开 Canvas、替换数据刷新、Excel 导入和损坏文件处理。Windows 安装版另用已登录的本机 Codex CLI 0.171.0 验证了检测、真实对话、重启恢复和 CSV 分组汇总出图。仍需验证内置 Runtime 的真实账号请求、原生系统通知点击、干净机器安装、签名与非技术用户零指导使用。Windows 适配不改变 macOS 候选包审批条件。双端发布时间未定。
 
 ## 排期
 
-单人估算，每块约 1 周。顺序即优先级，后块依赖前块稳定。
+下表保留最初的里程碑及验收条件。各端以对应平台的实际验证记录判断进度。
 
 | # | 块 | 交付 | 完成标准 |
 |---|---|---|---|
@@ -21,13 +21,13 @@
 | 4 | 更新通道与回滚 | runtime 独立更新；兼容测试门控；启动自检失败自动回滚 | 人为放入坏版本，启动自检失败后回到上一个好版本 |
 | 5 | 发布与零指导验收 | Developer ID 签名、公证；干净 Mac 上跑完 PRD 第 7 节路径 | 非技术人员零指导走通 5 步；DMG 通过 Gatekeeper |
 
-总计约 5 周。
+Windows 构建和验收步骤见[应用说明](../app/README.md)。Windows 安装版和免安装版支持本机 Codex CLI，macOS 和 Linux 打包版继续禁用。隔离交接仍仅供 Linux ARM64 源码验收。
 
 ## 暂缓
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| Windows | 暂缓，不排期 | 与决策 #15「macOS + Windows 同时首发」不同，现改为 macOS 先行。首发范围需在恢复 Windows 前复议 |
+| Windows ARM64 原生包 | 暂缓 | 第一阶段在 Windows x64 验收 |
 | Linux | 后置 | 沿用决策 #15 |
 | 图表视觉与 UI 打磨 | MVP 之后 | 当前图表只求正确可读（排序、截断提示、筛选有效），不做风格化设计。MVP 验收后再投入 |
 

@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { readTextFile, registeredRootIdentity, textReadTool } from '../src/read-policy.mjs';
 import { createPermissions } from '../src/project-runtime.mjs';
 import { createTools } from '../src/tools.mjs';
+
+// Directory junctions work on NTFS without Developer Mode or administrator privileges.
+const windows = process.platform === 'win32';
+const linkedFile = windows ? join('junction', 'outside.txt') : 'link.txt';
 
 async function files(t) {
   const root = await mkdtemp(join(tmpdir(), 'scenix-read-policy-'));
@@ -15,7 +19,14 @@ async function files(t) {
   const folder = await realpath(directory);
   await writeFile(join(root, 'outside.txt'), 'outside');
   await writeFile(join(folder, 'inside.txt'), 'inside');
-  await symlink('../outside.txt', join(folder, 'link.txt'));
+  if (windows) {
+    const outside = join(root, 'outside');
+    await mkdir(outside);
+    await writeFile(join(outside, 'outside.txt'), 'outside');
+    await symlink(outside, join(folder, 'junction'), 'junction');
+  } else {
+    await symlink('../outside.txt', join(folder, 'link.txt'));
+  }
   const folderIdentity = await registeredRootIdentity(folder);
   assert.ok(folderIdentity, 'test filesystem must supply a directory identity');
   return { root, folder, folderIdentity };
@@ -28,10 +39,10 @@ test('default arbitrary reads require explicit disclosure even inside the projec
   const publicText = await readTextFile({ ...opts, requested: 'inside.txt' });
   assert.equal(publicText, 'inside');
   assert.match(prompts[0], /发送给模型/);
-  assert.equal(await readTextFile({ ...opts, requested: 'link.txt' }), 'outside');
+  assert.equal(await readTextFile({ ...opts, requested: linkedFile }), 'outside');
   assert.equal(prompts.length, 2);
   assert.match(prompts[1], /outside\.txt/);
-  await assert.rejects(readTextFile({ ...opts, requested: 'link.txt', ask: async () => { throw Error('denied'); } }));
+  await assert.rejects(readTextFile({ ...opts, requested: linkedFile, ask: async () => { throw Error('denied'); } }));
   await assert.rejects(readTextFile({ ...opts, requested: 'inside.txt', policy: 'deny' }));
 });
 
@@ -49,11 +60,11 @@ test('allow still requires individual approval outside its registered root', asy
   await mkdir(sibling);
   await writeFile(join(sibling, 'note.txt'), 'other-project');
   const opts = { cwd: folder, projectFolder: folder, folderIdentity, policy: 'allow' };
-  for (const requested of ['link.txt', join(sibling, 'note.txt')]) {
+  for (const requested of [linkedFile, join(sibling, 'note.txt')]) {
     await assert.rejects(readTextFile({ ...opts, requested }), /未授权/);
   }
   let prompts = 0;
-  const read = () => readTextFile({ ...opts, requested: 'link.txt', ask: () => {
+  const read = () => readTextFile({ ...opts, requested: linkedFile, ask: () => {
     if (++prompts > 1) throw new Error('denied');
   } });
   assert.equal(await read(), 'outside');
@@ -66,7 +77,7 @@ test('allow still requires individual approval outside its registered root', asy
 test('allow does not derive a root from cwd or accept an unconfirmed project binding', async t => {
   const { root, folder, folderIdentity } = await files(t);
   const alias = join(root, 'alias');
-  await symlink(folder, alias);
+  await symlink(folder, alias, windows ? 'junction' : 'dir');
   for (const projectFolder of [undefined, 'project', join(root, 'missing'), join(folder, 'inside.txt'), alias]) {
     const opts = { cwd: folder, projectFolder, folderIdentity, policy: 'allow', requested: 'inside.txt' };
     await assert.rejects(readTextFile(opts), /未授权/);
@@ -118,7 +129,8 @@ test('CSV sample switch does not grant a raw-file read, even through a different
   const { folder } = await files(t);
   const rows = ['sample-a', 'sample-b', 'sample-c', 'must-stay-local'];
   await writeFile(join(folder, 'data.csv'), `value\n${rows.join('\n')}\n`);
-  await symlink('data.csv', join(folder, 'notes.txt'));
+  if (windows) await link(join(folder, 'data.csv'), join(folder, 'notes.txt'));
+  else await symlink('data.csv', join(folder, 'notes.txt'));
   let samples = false;
   const csv = { describe: async () => ({ columns: ['value'] }), sample: async () => rows.slice(0, 3).map(value => ({ value })) };
   const { tools } = createTools({ csv, sampleEnabled: () => samples });

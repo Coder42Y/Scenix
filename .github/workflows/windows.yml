@@ -1,0 +1,76 @@
+name: Scenix Windows
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: app
+        shell: pwsh
+    env:
+      UV_PYTHON: '3.13'
+      UV_NO_BUILD: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff
+        with:
+          version: '0.13.13'
+          enable-cache: false
+      - name: Prepare the Windows runtime
+        run: |
+          uv python install 3.13
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          uv sync --script runtime/csv.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node node_modules/electron/install.js
+      - name: Run source tests with the local model fixture
+        run: |
+          node --test ../.github/scripts/candidate-gate.test.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run test:non-electron
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run build:renderer
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test --test-concurrency=1 test/flow.test.mjs test/onboarding-flow.test.mjs
+      - name: Build the Windows installer and ZIP
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'inno.zip'
+          $compiler = Join-Path $env:RUNNER_TEMP 'inno'
+          Invoke-WebRequest 'https://api.nuget.org/v3-flatcontainer/tools.innosetup/6.7.3/tools.innosetup.6.7.3.nupkg' -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne 'F780898E402FF80612CC8D9FCB8C6E02932BD1CB4C900FFDAA31F9341CFB49F4') {
+            throw 'Unexpected Inno Setup archive'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $compiler
+          $env:ISCC = Join-Path $compiler 'tools\ISCC.exe'
+          npm run package:windows
+      - name: Install in a temporary directory and verify the installed app
+        run: |
+          $installer = (Get-Item 'out/Scenix-*-Windows-x64-Setup.exe').FullName
+          $target = Join-Path $env:RUNNER_TEMP 'Scenix 安装验证'
+          $setup = Start-Process -FilePath $installer -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$target`"" -WindowStyle Hidden -Wait -PassThru
+          if ($setup.ExitCode) { throw "Installer exited with $($setup.ExitCode)" }
+          try {
+            npm run test:windows -- "$target"
+            if ($LASTEXITCODE) { throw 'Installed app failed tests' }
+          } finally {
+            $uninstall = Start-Process -FilePath (Join-Path $target 'unins000.exe') -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -WindowStyle Hidden -Wait -PassThru
+            if ($uninstall.ExitCode -or (Test-Path (Join-Path $target 'Scenix.exe'))) { throw 'Uninstall failed' }
+          }

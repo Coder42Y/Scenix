@@ -23,6 +23,8 @@ import { canvasLayout, createCanvasStore, dashboardQuery, dashboardSnapshot } fr
 import { basicComponents, chartApi, coverageNote, dashboardId, dashboardTree, filterApi, makeCatalog, version } from './catalog.mjs';
 
 const unattended = process.env.SCENIX_UNATTENDED_TEST === '1';
+// Match the Start menu shortcut so Windows routes notifications to Scenix.
+if (process.platform === 'win32') app.setAppUserModelId('com.coder42y.scenix');
 if (unattended && process.platform === 'darwin') app.setActivationPolicy('accessory');
 const requestSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('prompt'), turnId: z.string(), text: z.string().trim().min(1).max(18000) }),

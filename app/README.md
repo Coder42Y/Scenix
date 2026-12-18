@@ -25,7 +25,7 @@ npm start
 
 此契约仅描述宿主如何认定专用 Codex 就绪，不提供 launcher、存储、出站许可或登录步骤。未独审这些条件时保持禁用。
 
-1. 宿主只在 Linux ARM64 未打包源码且 `SCENIX_CODEX_HANDOFF_ACCEPTANCE=1` 时进入隔离模式。维护者须同时配置 `SCENIX_CODEX_HANDOFF_LAUNCHER`（受审且受保护的绝对路径）、`SCENIX_CODEX_HANDOFF_LAUNCHER_SHA256`（小写 SHA-256）及 `SCENIX_CODEX_HANDOFF_PROFILE_ID`（1–64 位 ASCII 字母、数字、`_` 或 `-` 的非敏感专用 profile 标签）。路径及其父目录、间接依赖和配置必须由受信环境保护；宿主 pin 不是隔离证明。包内始终禁止 Codex；普通模式不使用这些配置。
+1. 宿主只在 Linux ARM64 未打包源码且 `SCENIX_CODEX_HANDOFF_ACCEPTANCE=1` 时进入隔离模式。维护者须同时配置 `SCENIX_CODEX_HANDOFF_LAUNCHER`（受审且受保护的绝对路径）、`SCENIX_CODEX_HANDOFF_LAUNCHER_SHA256`（小写 SHA-256）及 `SCENIX_CODEX_HANDOFF_PROFILE_ID`（1–64 位 ASCII 字母、数字、`_` 或 `-` 的非敏感专用 profile 标签）。路径及其父目录、间接依赖和配置必须由受信环境保护；宿主 pin 不是隔离证明。macOS 和 Linux 安装包禁用 Codex。Windows 安装包可使用普通 CLI。普通模式不使用这些隔离配置。
 2. 宿主只运行同一经过 pin 校验的 launcher 的 `scenix-readiness` 子命令（launcher 所在目录，固定 `PATH=/usr/bin:/bin`、`LANG=C.UTF-8`，无继承 HOME、凭据、代理或 MCP 令牌）。该命令只做本地可信就绪检查，不登录、不请求模型、不使用普通 `login status` 作为就绪信号；须验证受审的专用 CLI、配置、存储及 ChatGPT 身份，用单个严格 JSON 如 `{"version":"0.177.4","auth":"chatgpt","profileId":"qa-codex"}` 输出到 stdout，并以 0 退出且 stderr 为空。标签不是账号标识，不能包含凭据。缺配置、错 pin、就绪异常、错标签或超过 3.5 秒均拒绝；启动恢复、手动刷新及执行前均不查找或退回普通 Codex。
 3. 执行前宿主重查 pin 与绑定身份，向同一 launcher 的 `exec` 提供 `SCENIX_CODEX_PROFILE_ID` 和单轮 MCP 令牌。launcher 必须在执行边界核对该标签仍绑定同一受审原生 CLI、专用身份及存储；状态或身份变化须在模型或工具执行前拒绝，不能仅回显传入标签或返回固定 ready。标签及路径不发给 renderer 或模型；launcher 必须把控制信息留在受信边界，不能下传给模型可控命令。
 4. 模型通过本轮 MCP 导出时，旧 `allow-all` 不生效，只能由宿主「允许一次」。拒绝当前导出会立即关闭本轮 MCP 路由，不等子进程退出；迟到或重放的决定不会影响其他轮次、写入或保存信任。项目内隔离轮复用权限控件「撤销本轮权限」：`ask` 和 `allow-all` 下均可用，即使审批卡刚消失。只有匹配当前轮次的撤销请求才会结束本轮，再按需将旧 `allow-all` 恢复为 `ask`；旧轮次的撤销请求没有副作用。不带轮次的「恢复逐次审批」只修改项目策略，不停止正在运行的轮次。未开始写的批准作废，已开始的排他写照实结算，不回滚。保留首个导出开始后 30 秒的宿主单调截止。若 launcher 有更早截止，须在该边界及时切断工具访问，不能等退出后才撤销。
@@ -45,6 +45,44 @@ npm start
 1. 在有仪表盘的项目 A 要求导出，切到 B，确认 A 显示「待审批」、项目文件夹无导出文件，B 还能完成一轮请求。
 2. 在 macOS 点 A 的系统通知。确认只定位 A 并显示原审批卡，文件夹仍无导出文件；点「拒绝」，确认仍未写入。
 3. 在 macOS 系统设置禁用 Scenix 通知后重试。从侧栏切回 A，确认仍需明确点「允许一次」才写入一份文件，再发一次导出仍须审批。`npm test` 使用替身检查通知回跳，不替代原生系统通知验证。
+
+## Windows x64 本地测试版
+
+安装版使用 `out/Scenix-0.1.0-Windows-x64-Setup.exe`，默认安装在当前用户的 `%LOCALAPPDATA%\Programs\Scenix`，可从开始菜单启动。免安装版请解压完整的 `out/Scenix-0.1.0-Windows-x64.zip`，再运行 `Scenix-win32-x64\Scenix.exe`。保留同目录的 `resources` 和 DLL。两个版本都应包含 Python、DuckDB 和 openpyxl，最终用户无需安装 uv。当前测试包未使用 Windows 代码签名证书。
+
+初次使用可选「Scenix 内置」。系统凭据保护使用 Electron `safeStorage`。Windows 的本机工具查找支持 PATH 中的原生 EXE 和带有标准入口文件与 Node.js 的 Claude Code、Codex npm 安装。应用不会直接执行未知的批处理脚本。
+
+Windows 安装版和免安装版均会检测本机 Codex CLI。确认 `codex --version` 和 `codex login status` 成功后，在「选择 Runtime」页手动勾选显示「登录状态已确认」的 Codex。只使用 Codex 时取消勾选「Scenix 内置」即可跳过内置账号登录。Codex 使用 CLI 默认模型，文件读取权限固定为「默认同意」，可能将读取的文件内容发送给模型。
+
+首次试用建议导入 `bench/datasets/tips.csv`，要求按 `day` 统计笔数并用 `time` 筛选。选择 `Lunch` 后应得到 Fri 7 和 Thur 61。保存 Canvas，关闭重开，替换同结构文件再刷新。
+
+### 从源码开发
+
+建议在本地 NTFS 磁盘使用 Node.js 24 x64、npm、uv 和 Python 3.13。PowerShell 下在 `app` 目录执行以下命令。
+
+```powershell
+uv python install 3.13
+$env:UV_PYTHON = '3.13'
+uv sync --script runtime/csv.py
+npm.cmd ci
+node node_modules/electron/install.js
+npm.cmd start
+```
+
+安装好依赖后，也可以双击 `app/start-windows.cmd` 启动开发版。它优先使用本地 `out/tools/bin/uv.exe`（相对仓库根目录），否则从 PATH 查找 uv。脚本不会修改系统环境变量。
+
+运行 `npm.cmd test` 验证源码。测试使用临时项目、合成凭据和本机回环服务。对 Windows 目录联接和硬链接的测试需要 NTFS 临时目录。Python 数据进程通过 UTF-8 JSON 与 Electron 通信，测试应保留中文文件名、表头和中文错误文案。
+
+### 生成和验证安装包
+
+完整构建需要 Inno Setup 6.7.3。若编译器未安装到默认目录，将环境变量 `ISCC` 指向 `ISCC.exe`。仅需 ZIP 时运行 `npm.cmd run package:windows -- --zip-only`。如已有官方 Electron ZIP，可将 `SCENIX_ELECTRON_ZIP_DIR` 指向 ZIP 所在目录，脚本按锁定版本校验 SHA-256。
+
+```powershell
+npm.cmd run package:windows
+npm.cmd run test:windows
+```
+
+`test:windows` 默认验收 `out/Scenix-win32-x64`，可传入其他已安装的应用目录，如 `npm.cmd run test:windows -- "$env:LOCALAPPDATA\Programs\Scenix"`。它限制子进程 PATH，验证打包后的真实 Electron 窗口和内置数据工具。运行时不会使用现有账号。手工验收还需在干净 Windows 账户上验证真实模型登录、通知点击回到待审批会话、拒绝不写文件及卸载。仅在本地构建和验证，Windows 工作流不上传安装包。
 
 ## macOS 本地安装包
 

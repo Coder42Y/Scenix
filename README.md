@@ -4,7 +4,7 @@
 
 Scenix 内置 [Pi](https://github.com/earendil-works/pi) 作为 agent runtime，使用 Google 开源的 [A2UI](https://a2ui.org) 协议，让 agent 输出的不只是文字，而是图表、表单、仪表盘和审批卡片，由 Scenix 用原生组件渲染。
 
-> **状态：macOS 源码开发中。** 已接通聊天、CSV 仪表盘、Canvas 和项目会话。[运行方式](app/README.md)
+> **状态：macOS 和 Windows x64 并行开发中。** 已接通聊天、CSV 仪表盘、Canvas 和项目会话。两端共用 `app/`。开发以 `dev` 为基线，见[运行与打包](app/README.md)和[路线图](docs/roadmap.md)。
 
 ## 第一个版本要做到什么
 
