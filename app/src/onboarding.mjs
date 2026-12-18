@@ -38,6 +38,11 @@ function scopedStore(store, account) {
 }
 
 const listed = (models, entry) => models.some(m => m.id === entry.model && m.levels.includes(entry.effort));
+const cliBinding = (item, runtime, diskAccess) => ({
+  ...item, executable: runtime.executable, envPath: runtime.envPath, engines: runtime.engines,
+  ...(runtime.isolatedProfileId && { isolatedProfileId: runtime.isolatedProfileId }),
+  diskAccess: resolvePolicy(item.id, diskAccess).policy,
+});
 
 export async function createOnboarding({ path, credentials, builtin, discover }) {
   let settings;
@@ -74,7 +79,7 @@ export async function createOnboarding({ path, credentials, builtin, discover })
         } else {
           const runtime = external.find(probe => probe.id === item.id && probe.status === 'ready');
           if (!runtime || !listed(runtime.engines, item)) continue;
-          resolved.set(item.id, { ...item, executable: runtime.executable, envPath: runtime.envPath, engines: runtime.engines, diskAccess: resolvePolicy(item.id, config.diskAccess).policy });
+          resolved.set(item.id, cliBinding(item, runtime, config.diskAccess));
         }
       }
       if (!resolved.size) throw new Error('配置需要修复。');
@@ -160,7 +165,7 @@ export async function createOnboarding({ path, credentials, builtin, discover })
           } else {
             const runtime = external.find(probe => probe.id === item.id && probe.status === 'ready');
             if (!runtime || !listed(runtime.engines, item)) throw new Error('本机 Runtime 或模型不再可用，请重新检测。');
-            next.set(item.id, { ...item, executable: runtime.executable, envPath: runtime.envPath, engines: runtime.engines, diskAccess: resolvePolicy(item.id, diskAccess).policy });
+            next.set(item.id, cliBinding(item, runtime, diskAccess));
           }
         }
         if (account && credentialRecovery && !parsed.data.recoverCredentials) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, readdir, readFile, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -159,6 +159,7 @@ async function setup(t, onRequest = async (response, messages) => respond(respon
           SCENIX_CODEX_HANDOFF_ACCEPTANCE: handoff ? '1' : '',
           SCENIX_CODEX_HANDOFF_LAUNCHER: handoff?.launcher ?? '',
           SCENIX_CODEX_HANDOFF_LAUNCHER_SHA256: handoff?.sha256 ?? '',
+          SCENIX_CODEX_HANDOFF_PROFILE_ID: handoff ? 'qa-codex' : '',
           TMPDIR: profile,
           PATH: executablePath ? '/usr/bin:/bin:/usr/sbin:/sbin' : process.env.PATH,
         },
@@ -557,7 +558,9 @@ test('Electron persists gated Codex handoff and forwards only scoped material af
   ] }));
   const dataset = join(rig.profile, 'sensitive-file.csv');
   await writeFile(dataset, 'month,region,orders,password\n1,RAW_ROW_NORTH,10,SENSITIVE_VALUE\n2,RAW_ROW_SOUTH,20,SENSITIVE_VALUE\n');
+  const ordinaryMarker = join(rig.profile, 'ordinary-codex-started');
   await writeFile(join(rig.profile, 'codex'), `#!${process.execPath}
+require('node:fs').appendFileSync(${JSON.stringify(ordinaryMarker)}, 'called\\n');
 const args = process.argv.slice(2);
 if (args[0] === '--version') console.log('codex-cli 0.173.0');
 else if (args[0] === 'login') console.log('Logged in using ChatGPT');
@@ -571,6 +574,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 (async () => {
   const args = process.argv.slice(2);
+  if (args[0] === 'scenix-readiness') {
+    assert.equal(process.env.SCENIX_MCP_TOKEN, undefined);
+    console.log(JSON.stringify({version:'0.177.4', auth:'chatgpt', profileId:'qa-codex'}));
+    return;
+  }
+  assert.equal(process.env.SCENIX_CODEX_PROFILE_ID, 'qa-codex');
   assert.ok(args.includes('--ephemeral') && !args.includes('resume') && args.at(-1) === '-');
   const url = JSON.parse(args.find(arg => arg.startsWith('mcp_servers.scenix.url=')).split('=')[1]);
   let stdin = '';
@@ -600,6 +609,8 @@ const fs = require('node:fs');
   let page = await app.firstWindow();
   const request = (page, params) => page.evaluate(params => window.scenix.request('local', params), params);
   const prompt = (page, text) => request(page, { kind: 'prompt', text, turnId: text });
+  const found = await page.evaluate(() => window.scenix.discoverRuntimes());
+  assert.equal(found.find(runtime => runtime.id === 'codex')?.version, '0.177.4');
   const switchToCodex = page => request(page, { kind: 'runtime-choice', id: 'codex', model: 'default', effort: 'default' });
   await page.getByLabel('导入 CSV').setInputFiles(dataset);
   await page.getByText('sensitive-file.csv', { exact: true }).waitFor({ timeout: 8000 });
@@ -633,6 +644,183 @@ const fs = require('node:fs');
   assert.deepEqual(material(turns[1]), { version: 1, canvas: query, summary, turns: [fact] });
   assert.match(turns[1], /本轮用户请求：\nSECOND_HANDOFF$/);
   assert.doesNotMatch(turns[1], /RAW_ROW|SENSITIVE_VALUE|password|sensitive-file|CHAT_CANARY|PROVIDER_SESSION_CANARY|approval|analysisKey|FIRST_HANDOFF/);
+  await assert.rejects(stat(ordinaryMarker), { code: 'ENOENT' });
+});
+
+for (const policy of ['ask', 'allow-all']) test(`Electron revokes isolated Codex exports from the project UI under ${policy}`, {
+  timeout: 65000,
+  skip: process.platform !== 'linux' || process.arch !== 'arm64' || Boolean(process.env.SCENIX_TEST_EXECUTABLE),
+}, async t => {
+  const rig = await setup(t);
+  const home = join(rig.profile, 'electron');
+  const launcher = join(rig.profile, 'isolated-launcher');
+  await mkdir(home);
+  const labels = ['Pending', 'Before-write', 'After-start', 'Delayed-project-request'];
+  if (policy === 'allow-all') labels.push('Ordinary-project');
+  const projects = await Promise.all(labels.map(async label => {
+    const folder = join(await realpath(rig.profile), label);
+    const id = createHash('sha256').update(folder).digest('hex');
+    await mkdir(folder);
+    await writeFile(join(folder, 'fixture.csv'), 'month,region,orders\n1,north,10\n2,south,20\n');
+    const { dev, ino, birthtimeNs } = await stat(folder, { bigint: true });
+    if (policy === 'allow-all') await writeFile(join(home, `permissions-${id}`), policy);
+    return { id, folder, label, folderIdentity: `${dev}:${ino}:${birthtimeNs}` };
+  }));
+  await writeFile(join(home, 'projects.json'), JSON.stringify(projects));
+  await writeFile(join(home, 'onboarding.json'), JSON.stringify({ format: 1, diskAccess: 'ask', runtimes: [
+    { id: 'codex', model: 'default', effort: 'default' },
+  ] }));
+  const source = `#!${process.execPath}
+const assert = require('node:assert/strict');
+(async () => {
+  const args = process.argv.slice(2);
+  if (args[0] === 'scenix-readiness') {
+    console.log(JSON.stringify({version:'0.177.4', auth:'chatgpt', profileId:'qa-codex'}));
+    return;
+  }
+  assert.equal(process.env.SCENIX_CODEX_PROFILE_ID, 'qa-codex');
+  const url = JSON.parse(args.find(arg => arg.startsWith('mcp_servers.scenix.url=')).split('=')[1]);
+  async function call(name, input) {
+    const response = await fetch(url, {method:'POST', headers:{authorization:'Bearer ' + process.env.SCENIX_MCP_TOKEN,
+      'content-type':'application/json', accept:'application/json, text/event-stream'},
+      body:JSON.stringify({jsonrpc:'2.0', id:1, method:'tools/call', params:{name, arguments:input}})});
+    return (await response.json()).result;
+  }
+  assert.equal((await call('csv_dashboard', {title:'Synthetic dashboard', dimension:'month', metric:'orders'})).isError, undefined);
+  const result = await call('export_dashboard_csv', {});
+  if (result.isError) throw new Error('Export denied');
+  console.log(JSON.stringify({type:'turn.completed'}));
+})().catch(() => { process.exitCode = 1; });`;
+  await writeFile(launcher, source, { mode: 0o700 });
+  const app = await rig.launch({ handoff: { launcher, sha256: createHash('sha256').update(source).digest('hex') } });
+  const page = await app.firstWindow();
+  await page.evaluate(() => {
+    window.syntheticApprovals = {};
+    window.syntheticScopes = {};
+    window.scenix.onEvent(event => {
+      if (event.type === 'approval' && event.approval) window.syntheticApprovals[event.workspaceId] = event.approval.id;
+      if (event.type === 'permission-scope') window.syntheticScopes[event.workspaceId] = event.scope;
+    });
+  });
+  for (const { id, folder, label } of projects) {
+    await page.getByRole('button', { name: label, exact: true }).click();
+    const pane = page.locator('.project-pane:visible');
+    const trust = join(home, `permissions-${id}`);
+    if (label === 'Ordinary-project') {
+      const restore = pane.getByRole('button', { name: '恢复逐次审批' });
+      await restore.click();
+      await restore.waitFor({ state: 'hidden' });
+      assert.equal(await readFile(trust, 'utf8'), 'ask');
+      continue;
+    }
+    await pane.getByLabel('导入 CSV').setInputFiles(join(folder, 'fixture.csv'));
+    await pane.getByText('fixture.csv', { exact: true }).waitFor();
+    await page.evaluate(id => window.scenix.request(id, { kind: 'runtime-choice', id: 'codex', model: 'default', effort: 'default' }), id);
+    const approval = pane.getByRole('group', { name: '操作审批' });
+    const draft = pane.getByRole('textbox', { name: '问题' });
+    const prompt = async text => {
+      await draft.fill(text);
+      await pane.getByRole('button', { name: '发送', exact: true }).click();
+      await approval.waitFor({ timeout: 7000 });
+      return await page.evaluate(id => window.syntheticApprovals[id], id);
+    };
+    const decide = (approvalId, choice) => page.evaluate(({ id, approvalId, choice }) =>
+      window.scenix.request(id, { kind: 'permission-decision', id: approvalId, choice }), { id, approvalId, choice });
+    const exports = async () => (await readdir(folder)).filter(name => name.startsWith('scenix-dashboard-'));
+    const once = approval.getByRole('button', { name: '允许一次' });
+    const revoke = pane.getByRole('button', { name: /撤销本轮权限|恢复逐次审批/ });
+    const gated = label === 'Before-write' || label === 'After-start';
+    if (gated) {
+      // Test-only main-process hooks pin the exact pre-admission and admitted
+      // windows. All clicks still go through the production renderer and IPC.
+      await app.evaluate((_electron, { folder, before }) => {
+        const fs = process.getBuiltinModule('fs/promises');
+        const { syncBuiltinESMExports } = process.getBuiltinModule('module');
+        const { realpath, writeFile } = fs;
+        const gate = Promise.withResolvers();
+        const reached = Promise.withResolvers();
+        let starts = 0;
+        let armed = false;
+        fs.realpath = (...args) => {
+          if (!armed || !before || args[0] !== folder) return realpath(...args);
+          reached.resolve();
+          return gate.promise.then(() => realpath(...args));
+        };
+        fs.writeFile = (...args) => {
+          const operation = writeFile(...args);
+          if (typeof args[0] !== 'string' || !args[0].startsWith(`${folder}/scenix-dashboard-`)) return operation;
+          starts++;
+          if (before) return operation;
+          reached.resolve();
+          return Promise.all([operation, gate.promise]).then(([result]) => result);
+        };
+        syncBuiltinESMExports();
+        globalThis.syntheticExportGate = { reached: reached.promise, release: gate.resolve, arm() { armed = true; }, restore() {
+          fs.realpath = realpath;
+          fs.writeFile = writeFile;
+          syncBuiltinESMExports();
+          return starts;
+        } };
+      }, { folder, before: label === 'Before-write' });
+    }
+    let pending = await prompt('First export');
+    assert.deepEqual(await exports(), []);
+    assert.equal(await approval.getByRole('button', { name: '始终允许所有操作' }).count(), 0);
+    await assert.rejects(decide(pending, 'always'), /单次批准/);
+    let expected = 0;
+    if (label === 'Delayed-project-request') {
+      const scope = await page.evaluate(id => window.syntheticScopes[id], id);
+      assert.match(scope, /^[\da-f-]{36}$/);
+      // Deliver an unscoped project-policy request after the new isolated
+      // turn is already waiting for approval. It must not target this turn.
+      await page.evaluate(id => window.scenix.request(id, { kind: 'permission-revoke' }), id);
+      assert.equal(await page.evaluate(id => window.syntheticScopes[id], id), scope);
+      assert.equal(await page.evaluate(id => window.syntheticApprovals[id], id), pending);
+      assert.equal(await readFile(trust, 'utf8'), 'ask');
+      assert.deepEqual(await exports(), []);
+      await once.click({ timeout: 4000 });
+      await approval.waitFor({ state: 'hidden' });
+      await draft.fill(''); // Wait until the ongoing turn settles and unlocks the composer.
+      assert.equal((await exports()).length, 1);
+      continue;
+    }
+    if (label === 'Pending') {
+      const previous = pending;
+      const oldScope = await page.evaluate(id => window.syntheticScopes[id], id);
+      await once.click();
+      pending = await prompt('Second export');
+      assert.notEqual(pending, previous);
+      await assert.rejects(decide(previous, 'deny'), /结束/);
+      assert.match(oldScope, /^[\da-f-]{36}$/);
+      await assert.rejects(page.evaluate(({ id, scope }) => window.scenix.request(id, { kind: 'permission-revoke', scope }),
+        { id, scope: oldScope }), /结束/);
+      if (policy === 'allow-all') assert.equal(await readFile(trust, 'utf8'), policy);
+      else await assert.rejects(stat(trust), { code: 'ENOENT' });
+      assert.equal((await exports()).length, ++expected);
+    } else {
+      await app.evaluate(() => globalThis.syntheticExportGate.arm());
+      await once.click();
+      await app.evaluate(() => Promise.race([globalThis.syntheticExportGate.reached,
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Test export boundary was not reached')), 5000).unref())]));
+      await approval.waitFor({ state: 'hidden' });
+      if (label === 'Before-write') assert.deepEqual(await exports(), []);
+      else expected++;
+    }
+    try {
+      await revoke.click({ timeout: 4000 });
+      await approval.waitFor({ state: 'hidden' });
+      await revoke.waitFor({ state: 'hidden' });
+      await assert.rejects(decide(pending, 'once'), /结束/);
+    } finally {
+      if (gated) await app.evaluate(() => globalThis.syntheticExportGate.release());
+    }
+    await draft.waitFor();
+    await pane.getByRole('alert').filter({ hasText: '本机 Runtime 未完成' }).waitFor({ timeout: 5000 });
+    if (gated) assert.equal(await app.evaluate(() => globalThis.syntheticExportGate.restore()), expected);
+    assert.equal((await exports()).length, expected);
+    if (policy === 'allow-all') assert.equal(await readFile(trust, 'utf8'), 'ask');
+    else await assert.rejects(stat(trust), { code: 'ENOENT' });
+  }
 });
 
 test('the workbench keeps the same composer across the drawer breakpoint and exposes narrow session navigation', { timeout: 25000 }, async t => {

@@ -64,9 +64,9 @@ export function createApprovalLifetime({ timeoutMs, now = () => performance.now(
   } };
 }
 
-export async function writeApprovedExport({ permissions, project, filename, contents, signal, checkActive, resolveFolder = realpath }) {
+export async function writeApprovedExport({ permissions, project, filename, contents, signal, checkActive, onceOnly, onDeny, resolveFolder = realpath }) {
   const { folder, label } = project;
-  await permissions.request(`将仪表盘的聚合结果导出到 ${label}/${filename}。`, { signal, checkActive });
+  await permissions.request(`将仪表盘的聚合结果导出到 ${label}/${filename}。`, { signal, checkActive, onceOnly, onDeny });
   if (await resolveFolder(folder) !== folder) throw new Error('项目文件夹已经变更。');
   const csv = contents();
   // No await between the operation/turn check and initiating the exclusive write.
@@ -118,7 +118,7 @@ export function createPermissions({ path, publish }) {
 
   return {
     trusted,
-    async request(summary, { onceOnly = false, signal, checkActive } = {}) {
+    async request(summary, { onceOnly = false, signal, checkActive, onDeny } = {}) {
       checkActive?.();
       signal?.throwIfAborted();
       const allowed = !onceOnly && await trusted();
@@ -129,7 +129,7 @@ export function createPermissions({ path, publish }) {
       if (approval) throw new Error('请先处理当前审批。');
       const id = randomUUID();
       const decision = Promise.withResolvers();
-      const entry = approval = { id, decision, onceOnly, checkActive };
+      const entry = approval = { id, decision, onceOnly, checkActive, onDeny };
       const abort = () => invalidate(entry);
       signal?.addEventListener('abort', abort, { once: true });
       try {
@@ -151,7 +151,7 @@ export function createPermissions({ path, publish }) {
       // to the originating turn, not the currently selected runtime.
       entry.checkActive?.();
       if (choice === 'always') {
-        if (entry.onceOnly) throw new Error('读取项目外文件只能单次批准。');
+        if (entry.onceOnly) throw new Error('这项操作只能单次批准。');
         entry.committing = true;
         try {
           await setTrust(true);
@@ -163,8 +163,11 @@ export function createPermissions({ path, publish }) {
       }
       clear(entry);
       if (!entry.cancelled || entry.checkActive) publish({ type: 'phase', phase: 'running' });
-      if (choice === 'deny') entry.decision.reject(new Error('用户拒绝了这项操作。'));
-      else entry.decision.resolve();
+      if (choice === 'deny') {
+        entry.decision.reject(new Error('用户拒绝了这项操作。'));
+        // Invoke only the callback captured by the matching pending operation.
+        entry.onDeny?.();
+      } else entry.decision.resolve();
     },
     revoke: () => setTrust(false),
     close() {

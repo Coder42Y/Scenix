@@ -1,4 +1,5 @@
 import { runJsonLines } from './process.mjs';
+import { isolatedCodexEnv } from './codex-handoff.mjs';
 
 // codex exec --json。令牌走环境变量，不出现在命令行里。
 // Codex 的内置 shell 没有关闭开关，所以固定只读沙盒；调用方应传入一个空的工作目录。
@@ -31,7 +32,8 @@ export function codexRuntime({ executable }) {
   return {
     id: 'codex',
     name: 'Codex',
-    execute({ prompt, cwd, mcp, systemPrompt, model, effort, resumeSessionId, onText, onSession, envPath, handoffOnly = false }) {
+    execute({ prompt, cwd, mcp, systemPrompt, model, effort, resumeSessionId, onText, onSession, envPath, handoffOnly = false, isolatedProfileId }) {
+      if (handoffOnly && !isolatedProfileId) return { result: Promise.reject(new Error('缺少隔离 Codex 身份。')), cancel() {} };
       // 没有令牌时 Codex 会静默跳过 MCP，模型转而用内置 shell 直接读数据，所以这里直接拒绝。
       if (!mcp.token) return { result: Promise.reject(new Error('缺少 MCP 令牌，无法连接 Scenix 工具。')), cancel() {} };
       let sessionId = resumeSessionId;
@@ -42,7 +44,7 @@ export function codexRuntime({ executable }) {
         executable,
         args: buildCodexArgs({ prompt, mcp, systemPrompt, model, effort, resumeSessionId, handoffOnly }),
         cwd,
-        env: handoffOnly ? { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', SCENIX_MCP_TOKEN: mcp.token }
+        env: handoffOnly ? { ...isolatedCodexEnv, SCENIX_CODEX_PROFILE_ID: isolatedProfileId, SCENIX_MCP_TOKEN: mcp.token }
           : { ...process.env, ...(envPath && { PATH: envPath }), SCENIX_MCP_TOKEN: mcp.token },
         stdin: handoffOnly ? prompt : '',
         notFound: '找不到 Codex，请确认它已安装。',

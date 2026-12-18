@@ -45,6 +45,7 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
   const [approval, setApproval] = useState(null);
   const [deciding, setDeciding] = useState(false);
   const [trusted, setTrusted] = useState(false);
+  const [revocableScope, setRevocableScope] = useState(null);
   const lock = useRef(false);
   const thread = useRef(null);
   const body = useRef(null);
@@ -138,6 +139,7 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
     switch (event.type) {
       case 'approval': setApproval(event.approval); break;
       case 'trust': setTrusted(event.enabled); break;
+      case 'permission-scope': setRevocableScope(event.scope); break;
       case 'runtime-selection':
         setRuntimeOptions(previous => ({ ...previous, selection: event.selection, queuedSelection: event.queuedSelection }));
         break;
@@ -378,9 +380,11 @@ function Workspace({ workspaceId, active, activation, wideSessions, toggleWideSe
               {!empty && <DataPicker label="导入 CSV" accept={dataFiles} disabled={!canImport} onPick={importCsv}>导入 CSV / Excel</DataPicker>}
               {dataset && <span className="source"><strong>{dataset.name}</strong><span>{dataset.rowCount.toLocaleString()} 行 · 本地数据</span></span>}
               {hasSavedCanvas && <button className="secondary open-saved" type="button" disabled={Boolean(busy)} onClick={openSavedCanvas}>打开已保存的 Canvas</button>}
-              {trusted && <button className="secondary" type="button" disabled={Boolean(busy)} onClick={() => {
-                void execute('正在恢复审批', () => window.scenix.request(workspaceId, { kind: 'permission-revoke' }));
-              }}>恢复逐次审批</button>}
+              {(trusted || revocableScope) && <button className="secondary" type="button" disabled={Boolean(busy) && !revocableScope} onClick={() => {
+                const revoke = () => window.scenix.request(workspaceId, { kind: 'permission-revoke', ...(revocableScope && { scope: revocableScope }) });
+                if (revocableScope) void revoke().catch(failure => setError(cleanError(failure)));
+                else void execute('正在恢复审批', revoke);
+              }}>{revocableScope ? '撤销本轮权限' : '恢复逐次审批'}</button>}
             </div>
             {busy && !panelPending && <p role="status">{approval ? '等待审批' : busy}</p>}
             {error && <p role="alert">{error}</p>}

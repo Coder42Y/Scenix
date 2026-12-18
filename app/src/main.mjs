@@ -39,7 +39,7 @@ const requestSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('runtime-choice'), id: z.string().max(40), model: z.string().max(200), effort: z.string().max(20) }).strict(),
   z.object({ kind: z.literal('share-samples'), enabled: z.boolean() }),
   z.object({ kind: z.literal('permission-status') }),
-  z.object({ kind: z.literal('permission-revoke') }),
+  z.object({ kind: z.literal('permission-revoke'), scope: z.string().uuid().optional() }),
   z.object({ kind: z.literal('permission-decision'), id: z.string(), choice: z.enum(['once', 'always', 'deny']) }),
 ]);
 
@@ -89,6 +89,7 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
   let needsExplicitPrompt = false;
   let pendingCodexHandoff = false;
   let activeTurn;
+  let revocableScope;
   let activeEntry;
   let a2uiRejected = false;
   let dashboardShownThisTurn = false;
@@ -238,10 +239,16 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
     }
   }
 
-  function exportDashboard(signal, checkActive) {
+  function exportDashboard(signal, checkActive, onceOnly, onDeny) {
     const { dataModel } = artifactFor(latestId).snapshot;
     const filename = `scenix-dashboard-${randomUUID().slice(0, 8)}.csv`;
-    return writeApprovedExport({ permissions, project, filename, contents: () => rowsCsv(dataModel), signal, checkActive });
+    return writeApprovedExport({ permissions, project, filename, contents: () => rowsCsv(dataModel), signal, checkActive, onceOnly, onDeny });
+  }
+
+  function setRevocableScope(scope) {
+    if (scope === revocableScope) return;
+    revocableScope = scope;
+    publish({ type: 'permission-scope', scope: scope ?? null });
   }
 
   function verifiedHandoff() {
@@ -269,7 +276,16 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
     const value = requestSchema.parse(input);
     if (value.kind === 'permission-decision') return await permissions.decide(value);
     if (value.kind === 'permission-status') return await permissions.trusted();
-    if (value.kind === 'permission-revoke') return await permissions.revoke();
+    if (value.kind === 'permission-revoke') {
+      // Project policy requests can arrive after a different turn has started.
+      if (value.scope === undefined) return await permissions.revoke();
+      if (value.scope !== revocableScope) throw new Error('这项操作已结束。');
+      agents.get('codex')?.revoke();
+      setRevocableScope(undefined);
+      // Stop before any async trust change. In ask there is nothing to persist.
+      if (await permissions.trusted()) await permissions.revoke();
+      return;
+    }
     const choices = runtimeChoices();
     selection ??= choices[0];
     if (value.kind === 'runtime-options') {
@@ -412,7 +428,12 @@ function createWorkspace({ project, queue, getBinding, runtimeChoices, builtin, 
             const last = agent.messages.at(-1);
             if (last?.role === 'assistant' && last.stopReason === 'error') throw new Error('模型未完成请求。请检查模型配置、登录和网络后重试。');
           } else {
-            summary = await agent.prompt(prompt, chosen, handoff);
+            if (isolatedCodex && chosen.id === 'codex' && project.folder) setRevocableScope(randomUUID());
+            try {
+              summary = await agent.prompt(prompt, chosen, handoff);
+            } finally {
+              setRevocableScope(undefined);
+            }
           }
           // A normal stop does not mean the rejected render was recovered.
           if (a2uiRejected && !dashboardShownThisTurn) throw new Error('未能生成图表，请重试。');
@@ -507,7 +528,7 @@ app.whenReady().then(async () => {
   const { codexAllowed, isolatedCodex } = await resolveCodexPolicy({
     isPackaged: app.isPackaged, platform: process.platform, arch: process.arch, env: process.env,
   });
-  const discover = () => discoverRuntimes({ codexAllowed, ...(unattended && {
+  const discover = () => discoverRuntimes({ codexAllowed, isolatedCodex, ...(unattended && {
     directories: process.env.SCENIX_FIXTURE_CLI_DIR ? [process.env.SCENIX_FIXTURE_CLI_DIR] : [], cwd: profile,
   }) });
   const onboarding = await createOnboarding({ path: join(profile, 'onboarding.json'), credentials, builtin, discover });

@@ -3,6 +3,7 @@ import { constants } from 'node:fs';
 import { access, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
+import { probeHandoffLauncher } from './runtimes/codex-handoff.mjs';
 
 const candidates = [
   { id: 'claude-code', label: 'Claude Code', command: 'claude', auth: ['auth', 'status', '--json'] },
@@ -47,7 +48,7 @@ function authStatus(id, { error, stdout, stderr }) {
   return 'unverified';
 }
 
-export async function discoverRuntimes({ directories, cwd = homedir(), codexAllowed = true } = {}) {
+export async function discoverRuntimes({ directories, cwd = homedir(), codexAllowed = true, isolatedCodex } = {}) {
   const home = homedir();
   const paths = [...new Set((directories ?? [
     ...(process.env.PATH ?? '').split(delimiter), join(home, '.local/bin'),
@@ -56,6 +57,12 @@ export async function discoverRuntimes({ directories, cwd = homedir(), codexAllo
   const env = { ...process.env, PATH: paths.join(delimiter), NO_COLOR: '1' };
   const enabled = candidates.filter(({ id }) => id !== 'codex' || codexAllowed);
   return Promise.all(enabled.map(async ({ id, label, command, auth }) => {
+    if (id === 'codex' && isolatedCodex) {
+      const ready = await probeHandoffLauncher(isolatedCodex);
+      if (!ready) return { id, label, status: 'unverified' };
+      return { id, label, status: 'ready', version: ready.version, executable: isolatedCodex.executable,
+        isolatedProfileId: ready.profileId, engines: [{ id: 'default', label: '跟随 CLI 默认', levels: ['default'] }] };
+    }
     const executable = await locate(command, paths);
     if (!executable) return { id, label, status: 'missing' };
     // Do not execute binaries without a supported adapter, even for --version.

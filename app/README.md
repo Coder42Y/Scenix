@@ -9,7 +9,7 @@ npm ci
 npm start
 ```
 
-首次启动按 [C 版首屏](../docs/design/onboarding/prototypes/c.src.html) 设置 Runtime。源码版的 Claude Code 和 Codex 先检查本机登录；没有可用 CLI 时可选「Scenix 内置」。隔离的 Pi → Codex Handoff 仍仅限 Linux ARM64 源码版显式 opt-in，且要求校验通过的隔离 launcher。内置凭据受平台的系统保护，不会写进本机 Pi 配置。
+首次启动按 [C 版首屏](../docs/design/onboarding/prototypes/c.src.html) 设置 Runtime。普通源码模式的 Claude Code 和 Codex 先检查本机登录；没有可用 CLI 时可选「Scenix 内置」。隔离的 Pi → Codex Handoff 仍仅限 Linux ARM64 源码版显式 opt-in，且要求[校验通过的专用 launcher](#linux-arm64-源码隔离交接契约)。内置凭据受平台的系统保护，不会写进本机 Pi 配置。
 
 在空对话选择或拖入 CSV 或 Excel（`.xlsx`），再输入分析要求，例如「按月份统计订单量，按地区筛选」。Excel 读取第一个可见且有数据的工作表；第一行有内容的行作表头，公式取文件中已保存的计算结果。日期列支持按日、周、月、季度、年汇总。分析结果先出现在对话中的可视化卡片，点卡片才打开右侧面板。面板可切换不同产出、筛选、导出聚合 CSV 或全屏查看；筛选和刷新在本地执行。需要持久化布局和查询时，在面板保存 Canvas，之后可从输入区上方打开、刷新原文件或替换数据文件。
 
@@ -20,6 +20,15 @@ npm start
 内置授权缺失或失效时，可在顶栏 Runtime 中选择「恢复 Scenix 内置」，不会改变仍可用的本机 CLI、项目或读文件权限。只有旧密文无法解密时，才需要确认「保留旧密文并重新配置」。
 
 `npm test` 使用临时 CSV、临时项目和回环模型服务。Electron 窗口保持隐藏并关闭前台焦点、唤醒锁和系统通知。在 Linux 需要虚拟显示时可运行 `xvfb-run -a -s '-screen 0 1440x1000x24' npm test`。
+
+### Linux ARM64 源码隔离交接契约
+
+此契约仅描述宿主如何认定专用 Codex 就绪，不提供 launcher、存储、出站许可或登录步骤。未独审这些条件时保持禁用。
+
+1. 宿主只在 Linux ARM64 未打包源码且 `SCENIX_CODEX_HANDOFF_ACCEPTANCE=1` 时进入隔离模式。维护者须同时配置 `SCENIX_CODEX_HANDOFF_LAUNCHER`（受审且受保护的绝对路径）、`SCENIX_CODEX_HANDOFF_LAUNCHER_SHA256`（小写 SHA-256）及 `SCENIX_CODEX_HANDOFF_PROFILE_ID`（1–64 位 ASCII 字母、数字、`_` 或 `-` 的非敏感专用 profile 标签）。路径及其父目录、间接依赖和配置必须由受信环境保护；宿主 pin 不是隔离证明。包内始终禁止 Codex；普通模式不使用这些配置。
+2. 宿主只运行同一经过 pin 校验的 launcher 的 `scenix-readiness` 子命令（launcher 所在目录，固定 `PATH=/usr/bin:/bin`、`LANG=C.UTF-8`，无继承 HOME、凭据、代理或 MCP 令牌）。该命令只做本地可信就绪检查，不登录、不请求模型、不使用普通 `login status` 作为就绪信号；须验证受审的专用 CLI、配置、存储及 ChatGPT 身份，用单个严格 JSON 如 `{"version":"0.177.4","auth":"chatgpt","profileId":"qa-codex"}` 输出到 stdout，并以 0 退出且 stderr 为空。标签不是账号标识，不能包含凭据。缺配置、错 pin、就绪异常、错标签或超过 3.5 秒均拒绝；启动恢复、手动刷新及执行前均不查找或退回普通 Codex。
+3. 执行前宿主重查 pin 与绑定身份，向同一 launcher 的 `exec` 提供 `SCENIX_CODEX_PROFILE_ID` 和单轮 MCP 令牌。launcher 必须在执行边界核对该标签仍绑定同一受审原生 CLI、专用身份及存储；状态或身份变化须在模型或工具执行前拒绝，不能仅回显传入标签或返回固定 ready。标签及路径不发给 renderer 或模型；launcher 必须把控制信息留在受信边界，不能下传给模型可控命令。
+4. 模型通过本轮 MCP 导出时，旧 `allow-all` 不生效，只能由宿主「允许一次」。拒绝当前导出会立即关闭本轮 MCP 路由，不等子进程退出；迟到或重放的决定不会影响其他轮次、写入或保存信任。项目内隔离轮复用权限控件「撤销本轮权限」：`ask` 和 `allow-all` 下均可用，即使审批卡刚消失。只有匹配当前轮次的撤销请求才会结束本轮，再按需将旧 `allow-all` 恢复为 `ask`；旧轮次的撤销请求没有副作用。不带轮次的「恢复逐次审批」只修改项目策略，不停止正在运行的轮次。未开始写的批准作废，已开始的排他写照实结算，不回滚。保留首个导出开始后 30 秒的宿主单调截止。若 launcher 有更早截止，须在该边界及时切断工具访问，不能等退出后才撤销。
 
 ### 原生窗口检查：主工作台（约 20 分钟）
 

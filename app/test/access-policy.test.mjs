@@ -168,6 +168,40 @@ test('host deadline blocks an approved export that is still checking its destina
   assert.deepEqual(await readdir(f.dir), []);
 });
 
+for (const policy of ['ask', 'allow-all']) {
+  test(`isolated export requires fresh, one-time host approval under ${policy}`, async t => {
+    const f = await approvalFixture(t);
+    await writeFile(f.path, policy);
+    const project = { folder: f.dir, label: 'Synthetic' };
+    let writes = 0;
+    const start = filename => writeApprovedExport({ permissions: f.permissions, project, filename, onceOnly: true,
+      contents: () => { writes++; return 'group,total\na,2\n'; } });
+    f.turn();
+    const first = start('first.csv');
+    void first.catch(() => {});
+    await assert.rejects(Promise.race([f.pending().then(() => { throw new Error('waiting for approval'); }), first]), /waiting for approval/);
+    const id = await f.pending();
+    assert.equal(writes, 0);
+    assert.deepEqual(await readdir(f.dir), ['trust']);
+    assert.equal(f.events.find(event => event.approval?.id === id).approval.onceOnly, true);
+    await assert.rejects(f.permissions.decide({ id, choice: 'always' }), /单次批准/);
+    await f.permissions.decide({ id, choice: 'once' });
+    assert.equal(await first, 'first.csv');
+    await assert.rejects(f.permissions.decide({ id, choice: 'once' }), /结束/);
+    f.turn();
+    const denied = assert.rejects(start('second.csv'), /拒绝/);
+    const next = await f.pending();
+    assert.notEqual(next, id);
+    assert.equal(writes, 1);
+    await assert.rejects(f.permissions.decide({ id, choice: 'once' }), /结束/);
+    await f.permissions.decide({ id: next, choice: 'deny' });
+    await denied;
+    assert.deepEqual((await readdir(f.dir)).sort(), ['first.csv', 'trust']);
+    assert.equal(await readFile(f.path, 'utf8'), policy);
+    assert.equal(f.events.some(event => event.type === 'trust'), false);
+  });
+}
+
 test('an admitted export still rejects a changed directory and never overwrites existing output', async t => {
   const f = await approvalFixture(t);
   const changed = assert.rejects(f.exportCsv(f.turn(), { resolveFolder: async () => join(f.dir, 'other') }), /文件夹已经变更/);
